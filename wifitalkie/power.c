@@ -5,7 +5,7 @@
 //
 // The author's scheme of 2026-11-25, for sixteen hours on the xyfr-nano's
 // 350 mAh: while somebody uses the talkie everything is on, 70 to 90 mA.
-// After IDLE_AFTER_MS with no key pressed, on the home page (screen_is_resting()),
+// After IDLE_AFTER_MS with no key nor the PTT pressed, on the home page (screen_is_resting()),
 // and nothing being said, heard or played, it goes idle:
 //
 //   - the display off;
@@ -80,6 +80,7 @@ static const int wakers[] = {PIN_KEY_MENU, PIN_KEY_UP, PIN_KEY_DOWN, PIN_KEY_ENT
 static int is_idle;
 static int is_light_sleep;
 static long busy_ms;
+static long used_ms;
 static long idle_since_ms;
 static long idle_total_ms;
 static unsigned wakes;
@@ -113,9 +114,15 @@ static int is_busy(void) {
 		|| settings.is_local || !screen_is_resting();
 }
 
-// nothing busy for BUSY_GRACE_MS and no key for IDLE_AFTER_MS
+// nothing busy for BUSY_GRACE_MS, and no key nor the PTT for IDLE_AFTER_MS:
+// the PTT is the talkie used as much as a key is (the user's, 2026-11-29:
+// it slept 3 s after an over, the keys untouched)
 static int is_quiet(long now) {
-	return now - busy_ms >= BUSY_GRACE_MS && now - screen_touched_ms() >= IDLE_AFTER_MS;
+	long touched = screen_touched_ms();
+
+	if (used_ms > touched)
+		touched = used_ms;
+	return now - busy_ms >= BUSY_GRACE_MS && now - touched >= IDLE_AFTER_MS;
 }
 
 static void go_idle(long now) {
@@ -164,6 +171,8 @@ int power_is_idle(void) {
 void power_poll(long now) {
 	if (is_busy())
 		busy_ms = now;
+	if (ptt_key_is_down() || ptt_is_down())
+		used_ms = now;
 	if (is_idle && (ptt_key_is_down() || ptt_is_down() || settings.is_local)) {
 		power_wake(now);
 		return;

@@ -256,7 +256,7 @@ static void new_key(long now) {
 	}
 	new_key_asked_ms = -NEW_KEY_AGAIN_MS;
 	service_new_key();
-	console_say("NEW_KEY MAKING; ADD IT AT MY.SBITX.NET IN PLACE OF THE OLD");
+	console_say("NEW_KEY MAKING; ADD IT AT MY.SBITX.NET/WBITX IN PLACE OF THE OLD");
 }
 
 static void freq_set(const char *word) {

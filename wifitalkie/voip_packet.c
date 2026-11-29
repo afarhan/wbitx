@@ -36,6 +36,28 @@
 // the radios of the account with that callsign alone, wherever they are
 // tuned, with the number as it came, so that the talkie hearing it knows it
 // for a call to itself; voip.py in zbitxre does the same reckoning.
+//
+// A RECEIPT
+//
+// A listener says that it hears, in a packet of its own of 44 bytes: the
+// same head, kind 5, eight bytes of report where the sound would be, then
+// the tag. Its frequency is the speaker's callsign (voip_call_hz()), so
+// the service sends it to the speaker's account alone; its number is the
+// listener's own, in turn with its other packets:
+//
+//      0   8   the stream's id
+//      8  20   the head: kind 5, codec 0, callsign, frequency, number
+//     28   2   speech packets heard in the window, the more significant first
+//     30   2   the window, in milliseconds, likewise
+//     32   4   noughts, kept for later
+//     36   8   tag, as for the others
+//
+// The service numbers afresh what it sends each radio, so a listener never
+// sees the speaker's own numbers: what it heard over how long, at fifty
+// packets a second, says what got through, both legs together. The
+// repeater of before, and the sBitx's daemon, drop a packet of any other
+// length than theirs without a word and without counting it, so a receipt
+// changes nothing for them.
 
 #include <string.h>
 
@@ -49,6 +71,9 @@
 #define NUMBER_AT (HZ_AT + 4)
 #define SOUND_AT (VOIP_STREAM_ID_BYTES + VOIP_HEAD_BYTES)
 #define TAG_AT (SOUND_AT + VOIP_SOUND_BYTES)
+#define REPORT_AT SOUND_AT
+#define RECEIPT_TAG_AT (REPORT_AT + VOIP_REPORT_BYTES)
+#define BE16_MOST 0xffffu
 #define HEX_DIGITS_A_BYTE 2
 #define HEX_BASE 16
 
@@ -61,6 +86,18 @@ static void put_be32(uint8_t *at, uint32_t value) {
 
 static uint32_t be32(const uint8_t *at) {
 	return (uint32_t)at[0] << 24 | (uint32_t)at[1] << 16 | (uint32_t)at[2] << 8 | at[3];
+}
+
+// held to 16 bits
+static void put_be16(uint8_t *at, unsigned value) {
+	if (value > BE16_MOST)
+		value = BE16_MOST;
+	at[0] = (uint8_t)(value >> 8);
+	at[1] = (uint8_t)value;
+}
+
+static uint16_t be16(const uint8_t *at) {
+	return (uint16_t)(at[0] << 8 | at[1]);
 }
 
 static int hex_value(char digit) {
@@ -159,19 +196,25 @@ void voip_packet_make_as(uint8_t packet[VOIP_PACKET_BYTES], const uint8_t id[VOI
 	memcpy(packet + TAG_AT, hash, VOIP_TAG_BYTES);
 }
 
-int voip_packet_open(const uint8_t *packet, size_t length, const uint8_t id[VOIP_STREAM_ID_BYTES],
-		const char *key, struct voip_heard *heard) {
-	const uint8_t *head = packet + VOIP_STREAM_ID_BYTES;
+// 1 if the tag at tag_at is the key's of all before it, compared to the end
+static int is_tagged(const uint8_t *packet, size_t tag_at, const char *key) {
 	uint8_t hash[SHA256_BYTES];
 	uint8_t differing = 0;
 	int i;
 
+	hmac_sha256((const uint8_t *)key, strlen(key), packet, tag_at, hash);
+	for (i = 0; i < VOIP_TAG_BYTES; i++)
+		differing |= (uint8_t)(hash[i] ^ packet[tag_at + i]);
+	return !differing;
+}
+
+int voip_packet_open(const uint8_t *packet, size_t length, const uint8_t id[VOIP_STREAM_ID_BYTES],
+		const char *key, struct voip_heard *heard) {
+	const uint8_t *head = packet + VOIP_STREAM_ID_BYTES;
+
 	if (length != VOIP_PACKET_BYTES || memcmp(packet, id, VOIP_STREAM_ID_BYTES) != 0)
 		return VOIP_NOT_OURS;
-	hmac_sha256((const uint8_t *)key, strlen(key), packet, TAG_AT, hash);
-	for (i = 0; i < VOIP_TAG_BYTES; i++)
-		differing |= (uint8_t)(hash[i] ^ packet[TAG_AT + i]);
-	if (differing)
+	if (!is_tagged(packet, TAG_AT, key))
 		return VOIP_WRONG_TAG;
 	if (head[KIND_AT] != VOIP_KIND_SPEECH || head[CODEC_AT] != VOIP_CODEC_MULAW)
 		return VOIP_NOT_SPEECH;
@@ -180,6 +223,42 @@ int voip_packet_open(const uint8_t *packet, size_t length, const uint8_t id[VOIP
 	heard->hz = be32(head + HZ_AT);
 	heard->number = be32(head + NUMBER_AT);
 	heard->sound = packet + SOUND_AT;
+	return VOIP_OPENED;
+}
+
+void voip_receipt_make(uint8_t packet[VOIP_RECEIPT_BYTES], const uint8_t id[VOIP_STREAM_ID_BYTES],
+		const char *key, uint32_t hz, uint32_t number, unsigned heard, unsigned window_ms) {
+	uint8_t *head = packet + VOIP_STREAM_ID_BYTES;
+	uint8_t hash[SHA256_BYTES];
+
+	memset(packet, 0, VOIP_RECEIPT_BYTES);
+	memcpy(packet, id, VOIP_STREAM_ID_BYTES);
+	head[KIND_AT] = VOIP_KIND_RECEIPT;
+	head[CODEC_AT] = VOIP_CODEC_MULAW;
+	put_be32(head + HZ_AT, hz);
+	put_be32(head + NUMBER_AT, number);
+	put_be16(packet + REPORT_AT, heard);
+	put_be16(packet + REPORT_AT + 2, window_ms);
+	hmac_sha256((const uint8_t *)key, strlen(key), packet, RECEIPT_TAG_AT, hash);
+	memcpy(packet + RECEIPT_TAG_AT, hash, VOIP_TAG_BYTES);
+}
+
+int voip_receipt_open(const uint8_t *packet, size_t length, const uint8_t id[VOIP_STREAM_ID_BYTES],
+		const char *key, struct voip_receipt *receipt) {
+	const uint8_t *head = packet + VOIP_STREAM_ID_BYTES;
+
+	if (length != VOIP_RECEIPT_BYTES || memcmp(packet, id, VOIP_STREAM_ID_BYTES) != 0)
+		return VOIP_NOT_OURS;
+	if (!is_tagged(packet, RECEIPT_TAG_AT, key))
+		return VOIP_WRONG_TAG;
+	if (head[KIND_AT] != VOIP_KIND_RECEIPT)
+		return VOIP_NOT_SPEECH;
+	memcpy(receipt->callsign, head + CALLSIGN_AT, VOIP_CALLSIGN_BYTES);
+	receipt->callsign[VOIP_CALLSIGN_BYTES] = 0;
+	receipt->hz = be32(head + HZ_AT);
+	receipt->number = be32(head + NUMBER_AT);
+	receipt->heard = be16(packet + REPORT_AT);
+	receipt->window_ms = be16(packet + REPORT_AT + 2);
 	return VOIP_OPENED;
 }
 

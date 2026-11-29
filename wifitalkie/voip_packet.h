@@ -21,6 +21,9 @@ extern "C" {
 #define VOIP_PACKET_BYTES (VOIP_STREAM_ID_BYTES + VOIP_HEAD_BYTES + VOIP_SOUND_BYTES + VOIP_TAG_BYTES)
 #define VOIP_KIND_TUNED 0
 #define VOIP_KIND_SPEECH 3
+#define VOIP_KIND_RECEIPT 5     // 1, 2 and 4 are the sBitx's own (zbitxre voip.py)
+#define VOIP_REPORT_BYTES 8
+#define VOIP_RECEIPT_BYTES (VOIP_STREAM_ID_BYTES + VOIP_HEAD_BYTES + VOIP_REPORT_BYTES + VOIP_TAG_BYTES)
 #define VOIP_CODEC_MULAW 0
 #define VOIP_AHEAD_MOST 3000
 #define VOIP_HZ_A_CHANNEL 1000
@@ -42,6 +45,16 @@ struct voip_heard {
 	const uint8_t *sound;
 };
 
+// what a receipt says: who heard (the service writes in the listener's
+// callsign going down), and how much of the over they heard lately
+struct voip_receipt {
+	char callsign[VOIP_CALLSIGN_ROOM];
+	uint32_t hz;
+	uint32_t number;
+	uint16_t heard;
+	uint16_t window_ms;
+};
+
 int voip_id_of_hex(const char *hex, uint8_t id[VOIP_STREAM_ID_BYTES]);
 long voip_channel_of(uint32_t hz);
 uint32_t voip_call_hz(const char *callsign);
@@ -53,6 +66,10 @@ void voip_packet_make_as(uint8_t packet[VOIP_PACKET_BYTES], const uint8_t id[VOI
 	const uint8_t *sound);
 int voip_packet_open(const uint8_t *packet, size_t length, const uint8_t id[VOIP_STREAM_ID_BYTES],
 	const char *key, struct voip_heard *heard);
+void voip_receipt_make(uint8_t packet[VOIP_RECEIPT_BYTES], const uint8_t id[VOIP_STREAM_ID_BYTES],
+	const char *key, uint32_t hz, uint32_t number, unsigned heard, unsigned window_ms);
+int voip_receipt_open(const uint8_t *packet, size_t length, const uint8_t id[VOIP_STREAM_ID_BYTES],
+	const char *key, struct voip_receipt *receipt);
 int voip_is_ahead(int is_begun, uint32_t last, uint32_t number);
 
 #ifdef __cplusplus

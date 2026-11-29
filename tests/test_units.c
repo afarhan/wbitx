@@ -816,6 +816,36 @@ static void test_call_hz(void) {
 		&& voip_call_hz("-sbitx") == 0, "nothing for what cannot be called");
 }
 
+// a receipt: 44 bytes, what it says comes out, its tag checked, a speech
+// packet not taken for one nor one for speech, the report held to 16 bits
+static void test_receipt(void) {
+	static const uint8_t id[VOIP_STREAM_ID_BYTES] = {1, 2, 3, 4, 5, 6, 7, 8};
+	uint8_t receipt[VOIP_RECEIPT_BYTES];
+	uint8_t packet[VOIP_PACKET_BYTES];
+	struct voip_receipt got;
+	struct voip_heard heard;
+
+	expect(VOIP_RECEIPT_BYTES == 44, "a receipt is 44 bytes");
+	voip_receipt_make(receipt, id, "key", voip_call_hz("VU2ESE"), 12, 98, 2000);
+	expect(voip_receipt_open(receipt, sizeof(receipt), id, "key", &got) == VOIP_OPENED,
+		"a receipt opens");
+	expect(got.hz == voip_call_hz("VU2ESE") && got.number == 12 && got.heard == 98
+		&& got.window_ms == 2000 && got.callsign[0] == 0, "a receipt says to whom, its number and the report");
+	expect(voip_packet_open(receipt, sizeof(receipt), id, "key", &heard) == VOIP_NOT_OURS,
+		"a receipt is not taken for speech");
+	voip_packet_make(packet, id, "key", VOIP_KIND_SPEECH, 21090000, 1, NULL);
+	expect(voip_receipt_open(packet, sizeof(packet), id, "key", &got) == VOIP_NOT_OURS,
+		"speech is not taken for a receipt");
+	expect(voip_receipt_open(receipt, sizeof(receipt), id, "other", &got) == VOIP_WRONG_TAG,
+		"a receipt by another key is refused");
+	receipt[VOIP_RECEIPT_BYTES - 1] ^= 1;
+	expect(voip_receipt_open(receipt, sizeof(receipt), id, "key", &got) == VOIP_WRONG_TAG,
+		"a receipt spoilt is refused");
+	voip_receipt_make(receipt, id, "key", 1, 1, 70000, 90000);
+	voip_receipt_open(receipt, sizeof(receipt), id, "key", &got);
+	expect(got.heard == 0xffff && got.window_ms == 0xffff, "the report is held to 16 bits");
+}
+
 // the pin's volts for a cell, as the divider and the pull-up make them
 static int pin_for(double cell) {
 	double r1 = BATTERY_TOP_OHMS, r2 = BATTERY_BOTTOM_OHMS, rp = BATTERY_PULLUP_OHMS;
@@ -902,6 +932,7 @@ int main(void) {
 	test_stretch();
 	test_local_packet();
 	test_call_hz();
+	test_receipt();
 	test_battery();
 	test_vox();
 	if (failures == 0)

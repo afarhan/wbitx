@@ -41,6 +41,31 @@ void keys_open(void) {
 	gpio_config(&config);
 }
 
+// the first key whose pin is down this moment, the bounce not waited out,
+// or -1: while idle the loop turns every 100 ms, and a tap is gone before
+// a press could be believed (the user's, 2026-11-29: the first press did
+// not wake it)
+int keys_down_now(void) {
+	int key;
+
+	for (key = 0; key < KEYS; key++) {
+		if (gpio_get_level(pins[key]) == 0)
+			return key;
+	}
+	return -1;
+}
+
+// 1 while any key is down, its bounce waited out, or its pin down
+int keys_any_down(void) {
+	int key;
+
+	for (key = 0; key < KEYS; key++) {
+		if (buttons[key].is_down)
+			return 1;
+	}
+	return keys_down_now() >= 0;
+}
+
 // a key's kind changed, for a page that wants it pressed otherwise: taken
 // up only while the key is up, so a press is not cut in two
 void keys_set_kind(int key, int kind) {

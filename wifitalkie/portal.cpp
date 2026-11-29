@@ -386,7 +386,7 @@ static void show_callsign(void) {
 		service_code(shown);
 		page += "<h2>Activation code</h2><p class=code>";
 		page += html(shown);
-		page += "</p><p><small>Add this code at my.sbitx.net as a radio of ";
+		page += "</p><p><small>Visit my.sbitx.net/wbitx and add this code as a radio of ";
 		page += html(settings.callsign);
 		page += ". A new code is needed only if this one is known to others; "
 			"the old one then no longer lets this talkie in.</small></p>"
@@ -415,7 +415,7 @@ static void code_new(void) {
 
 	service_new_key();
 	service_code(shown);
-	again(String("A new code: ") + shown + ". Add it at my.sbitx.net in place of the old one.", "/callsign");
+	again(String("A new code: ") + shown + ". Visit my.sbitx.net/wbitx and add it in place of the old one.", "/callsign");
 }
 
 // the first page: the callsign, if it is not set yet, or the networks

@@ -11,3 +11,6 @@ fp-info-cache
 case/teenage-engineering-ep-2350.webp
 wifitalkie/schema-C3.jpg
 wifitalkie/built.h
+
+# tools/talkie_log.py writes here
+logs/

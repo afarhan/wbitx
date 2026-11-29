@@ -66,6 +66,19 @@
 // silence between overs, for the website's player fills a gap with grain;
 // service.c says TUNED <FREQ> VOIP when it begins and when FREQ moves.
 //
+// RECEIPTS
+//
+// A listener says what it hears to the speaker in a receipt
+// (voip_packet.c), sent to the speaker's callsign every RECEIPT_EVERY_MS
+// of an over and once as it ends: how many packets of speech came in how
+// long. The speaker keeps the last of each listener's, RECEIPT_ROOM of
+// them, while the PTT is down and RECEIPT_AFTER_MS after, for the last
+// comes after the over; voip_heard_by() says who hears and how much got
+// through, at fifty packets a second, or, the PTT down RECEIPT_STALE_MS
+// with none, that nobody is heard to hear. An sBitx sends no receipts, so
+// on a channel none is "no receipts", not "not heard"; a call goes only to
+// a talkie, which does. None in Local, where there is no service.
+//
 // LOCAL
 //
 // With the link set to Local the same packets go to local.c instead, as
@@ -116,6 +129,12 @@
 #define AUDIO_BEHIND_MS 200
 #define AUDIO_SSRC 0x77626974u
 #define ULAW_SILENCE 0xff
+#define RECEIPT_EVERY_MS 2000
+#define RECEIPT_ROOM 4
+#define RECEIPT_STALE_MS 5000
+#define RECEIPT_AFTER_MS 3000
+#define FRAME_MS 20
+#define PERCENT 100
 
 // 1 kHz at 8000 a second, about 10 dB below full scale
 static const int16_t tone_steps[TONE_STEPS] = {
@@ -151,6 +170,14 @@ static int is_hearing;
 static long heard_ms;
 static long toned_ms;
 static char speaker_callsign[VOIP_CALLSIGN_ROOM];
+// the listener's count of the over heard, for its receipts
+static unsigned window_heard;
+static long window_began_ms;
+// the speaker's: the last receipt of each listener, while talking
+static struct voip_receipt receipts[RECEIPT_ROOM];
+static long receipt_ms[RECEIPT_ROOM];
+static long talk_began_ms;
+static long talk_ended_ms;
 static uint32_t count_sent;
 static uint32_t count_heard;
 static uint32_t count_refused;
@@ -392,6 +419,65 @@ static void tell_where_tuned(long now) {
 	channel_told = channel;
 }
 
+// the listener's receipt to the speaker, for what was heard since the
+// window began, up to until; the window begins again there
+static void send_receipt(long until) {
+	uint8_t packet[VOIP_RECEIPT_BYTES];
+	uint32_t hz = voip_call_hz(speaker_callsign);
+
+	if (fd != NOT_OPEN && !settings.is_local && hz != 0 && window_heard > 0) {
+		number_sent++;
+		voip_receipt_make(packet, id, up_key, hz, number_sent, window_heard,
+			(unsigned)(until - window_began_ms));
+		send(fd, packet, sizeof(packet), 0);
+	}
+	window_heard = 0;
+	window_began_ms = until;
+}
+
+// the speaker's: a listener's receipt kept, in its own place or the oldest
+static void keep_receipt(const struct voip_receipt *receipt, long now) {
+	int at = 0;
+	int i;
+
+	for (i = 0; i < RECEIPT_ROOM; i++) {
+		if (!strcmp(receipts[i].callsign, receipt->callsign)) {
+			at = i;
+			break;
+		}
+		if (receipt_ms[i] < receipt_ms[at])
+			at = i;
+	}
+	receipts[at] = *receipt;
+	receipt_ms[at] = now;
+}
+
+static void take_receipt(const uint8_t *packet, int length, int is_talking, long now) {
+	struct voip_receipt receipt;
+
+	if (voip_receipt_open(packet, (size_t)length, id, down_key, &receipt) != VOIP_OPENED) {
+		count_refused++;
+		return;
+	}
+	if (!voip_is_ahead(is_taken_begun, number_taken, receipt.number)) {
+		count_dropped++;
+		return;
+	}
+	is_taken_begun = 1;
+	number_taken = receipt.number;
+	if (!is_talking && now - talk_ended_ms > RECEIPT_AFTER_MS)
+		return;
+	keep_receipt(&receipt, now);
+	console_say("RECEIPT %s %u IN %u MS", receipt.callsign, (unsigned)receipt.heard,
+		(unsigned)receipt.window_ms);
+}
+
+// the speaker's receipts forgotten as another over begins
+static void forget_receipts(void) {
+	memset(receipts, 0, sizeof(receipts));
+	memset(receipt_ms, 0, sizeof(receipt_ms));
+}
+
 static void take(const uint8_t *packet, int length, int is_talking, long now) {
 	struct voip_heard heard;
 
@@ -415,11 +501,18 @@ static void take(const uint8_t *packet, int length, int is_talking, long now) {
 	speaker_take(heard.sound, now);
 	audio_keep(heard.sound);
 	if (!is_hearing || strcmp(heard.callsign, speaker_callsign)) {
+		if (is_hearing)
+			send_receipt(heard_ms + FRAME_MS);
 		snprintf(speaker_callsign, sizeof(speaker_callsign), "%s", heard.callsign);
 		console_say("HEARD %s", speaker_callsign);
+		window_heard = 0;
+		window_began_ms = now;
 	}
+	window_heard++;
 	is_hearing = 1;
 	heard_ms = now;
+	if (now - window_began_ms + FRAME_MS >= RECEIPT_EVERY_MS)
+		send_receipt(now + FRAME_MS);
 }
 
 // a packet from another talkie in Local: taken as one from the repeater,
@@ -472,6 +565,12 @@ void voip_poll(long now) {
 	if (is_talking != was_talking) {
 		was_talking = is_talking;
 		speaker_mute(is_talking);
+		if (is_talking) {
+			forget_receipts();
+			talk_began_ms = now;
+		} else {
+			talk_ended_ms = now;
+		}
 		if (is_talking && !is_linked())
 			console_say("PTT: NOT ONLINE, NOTHING IS SENT");
 		if (is_talking && settings.is_local && settings.callsign[0] == 0)
@@ -481,11 +580,16 @@ void voip_poll(long now) {
 	}
 	speak(is_talking);
 	tell_where_tuned(now);
-	while (fd != NOT_OPEN && (got = recv(fd, packet, sizeof(packet), 0)) > 0)
-		take(packet, got, is_talking, now);
+	while (fd != NOT_OPEN && (got = recv(fd, packet, sizeof(packet), 0)) > 0) {
+		if (got == VOIP_RECEIPT_BYTES)
+			take_receipt(packet, got, is_talking, now);
+		else
+			take(packet, got, is_talking, now);
+	}
 	while (settings.is_local && local_take(packet))
 		take_local(packet, is_talking, now);
 	if (is_hearing && now - heard_ms > OVER_GAP_MS) {
+		send_receipt(heard_ms + FRAME_MS);
 		is_hearing = 0;
 		console_say("OVER %s", speaker_callsign);
 	}
@@ -531,6 +635,39 @@ int voip_busy(char *why, int room_size) {
 int voip_hearing(char *callsign, int room_size) {
 	snprintf(callsign, room_size, "%s", speaker_callsign);
 	return is_hearing;
+}
+
+// while talking and a moment after, who hears and how much got through:
+// 0 with nothing to say yet
+int voip_heard_by(char *text, int room_size) {
+	int is_talking = ptt_is_down();
+	int count = 0;
+	int last = 0;
+	unsigned percent;
+	int i;
+
+	if (settings.is_local || fd == NOT_OPEN || talk_began_ms == 0
+			|| (!is_talking && polled_ms - talk_ended_ms > RECEIPT_AFTER_MS))
+		return 0;
+	for (i = 0; i < RECEIPT_ROOM; i++) {
+		if (receipts[i].callsign[0] != 0 && polled_ms - receipt_ms[i] <= RECEIPT_STALE_MS) {
+			count++;
+			last = i;
+		}
+	}
+	if (count == 1) {
+		percent = receipts[last].window_ms == 0 ? PERCENT
+			: (unsigned)receipts[last].heard * FRAME_MS * PERCENT / receipts[last].window_ms;
+		snprintf(text, room_size, "Heard by %s %u%%", receipts[last].callsign,
+			percent > PERCENT ? PERCENT : percent);
+	} else if (count > 1) {
+		snprintf(text, room_size, "Heard by %d", count);
+	} else if (is_talking && polled_ms - talk_began_ms >= RECEIPT_STALE_MS) {
+		snprintf(text, room_size, settings.target >= SETTINGS_TARGET_CONTACT ? "Not heard" : "No receipts");
+	} else {
+		return 0;
+	}
+	return 1;
 }
 
 void voip_counts(char *text, int room_size) {

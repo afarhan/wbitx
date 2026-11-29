@@ -51,8 +51,11 @@ build/wifitalkie.ino.bin: $(SDK)/sdkconfig wifitalkie/build_opt.h wifitalkie/*.c
 		--warnings default --output-dir build --build-path $(CURDIR)/build/sketch \
 		--build-property "compiler.sdk.path=$(CURDIR)/$(SDK)" wifitalkie
 
+# tools/talkie_log.py lets the port go while logs/PAUSE is there
 upload: build/wifitalkie.ino.bin
-	arduino-cli upload --fqbn $(FQBN) -p $(PORT) --input-dir build wifitalkie
+	mkdir -p logs; touch logs/PAUSE; sleep 1; \
+	arduino-cli upload --fqbn $(FQBN) -p $(PORT) --input-dir build wifitalkie; \
+	status=$$?; rm -f logs/PAUSE; exit $$status
 
 monitor:
 	python3 tools/talkie.py --port $(PORT)

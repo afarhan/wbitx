@@ -11,9 +11,13 @@
 //
 // Nothing here waits. A line is gathered from what has come so far, and is
 // taken when its end comes; a line too long is cut short. With no laptop
-// listening, what is said is thrown away rather than waited on: Serial's
-// wait for room is set to nothing, since a talkie in somebody's hand has no
-// laptop, and the speaker must not stop for want of one.
+// listening, what is said is thrown away rather than waited on, since a
+// talkie in somebody's hand has no laptop, and the speaker must not stop
+// for want of one. A line goes only when Serial has room for all of it,
+// or not at all: plugged into a laptop that has not the port open, the
+// room never comes, and the core 3.3.0's write, its wait set to nothing,
+// counts its tries down from nought and so waits for ever (HWCDC.cpp), the
+// talkie frozen until the port is opened (2026-11-29).
 //
 // The rest of the talkie is C, and this is the one part that has to be
 // C++, for Serial.
@@ -55,12 +59,16 @@ int console_line(char *line, int room) {
 }
 
 void console_say(const char *format, ...) {
-	char text[SAY_ROOM];
+	char text[SAY_ROOM + 2];
 	va_list args;
+	int length;
 
 	va_start(args, format);
-	vsnprintf(text, sizeof(text), format, args);
+	vsnprintf(text, SAY_ROOM, format, args);
 	va_end(args);
-	Serial.print(text);
-	Serial.print("\r\n");
+	length = (int)strlen(text);
+	text[length++] = '\r';
+	text[length++] = '\n';
+	if (Serial.availableForWrite() >= length)
+		Serial.write((const uint8_t *)text, (size_t)length);
 }

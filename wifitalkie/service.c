@@ -389,7 +389,7 @@ static void connected(long now) {
 		console_say("SERVICE SAYS %s", failed_because);
 		wait_to_retry(now, REFUSED_RETRY_MS);
 		auth_cookie_show(settings.cookie, shown);
-		snprintf(said, sizeof(said), "ADD KEY %s AT MY.SBITX.NET", shown);
+		snprintf(said, sizeof(said), "ADD KEY %s AT MY.SBITX.NET/WBITX", shown);
 		say_status(said);
 		return;
 	}
@@ -561,7 +561,7 @@ static void have_a_cookie(void) {
 	auth_cookie_make(settings.cookie, random_byte);
 	settings_save();
 	auth_cookie_show(settings.cookie, shown);
-	console_say("KEY %s (NEW: ADD IT AT MY.SBITX.NET)", shown);
+	console_say("KEY %s (NEW: ADD IT AT MY.SBITX.NET/WBITX)", shown);
 }
 
 // the stretch for this callsign and cookie, done a few rounds a turn; 1 when

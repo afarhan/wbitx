@@ -376,6 +376,7 @@ static int is_save_due;
 static long menu_down_ms;   // MENU went down on the home page, or 0
 static char last_key[TEXT_ROOM];
 static long touched_ms;
+static int is_waking_key;   // a key woke the talkie, and is not yet up
 static long polled_ms;
 static int page = PAGE_HOME;
 static int level;
@@ -1668,8 +1669,8 @@ static void online_mark(int x) {
 	display_fill(x + edge, y + 1, 1, ONLINE_SIZE - 2);
 }
 
-// who speaks; or how many are in the room; or, not online, a few words
-// on why
+// who speaks; or, talking, who hears (voip_heard_by()); or how many are in
+// the room; or, not online, a few words on why
 static void state_line(int y) {
 	char text[TEXT_ROOM];
 	char why[TEXT_ROOM];
@@ -1686,6 +1687,8 @@ static void state_line(int y) {
 		service_brief(text, sizeof(text));
 	} else if (voip_busy(why, sizeof(why))) {
 		snprintf(text, sizeof(text), "Busy %s", why);
+	} else if (voip_heard_by(why, sizeof(why))) {
+		snprintf(text, sizeof(text), "%s", why);
 	} else if (voip_here() >= 0) {
 		snprintf(text, sizeof(text), "%d here", voip_here());
 	} else {
@@ -1708,8 +1711,8 @@ static void draw_home(void) {
 	status_row(settings.callsign, 1);
 	if (service_is_unregistered()) {
 		service_code(shown);
-		line(0, "Register on");
-		line(1, "my.sbitx.net with");
+		line(0, "Visit");
+		line(1, "my.sbitx.net/wbitx");
 		line(2, shown);
 	} else if (is_contact(settings.target)) {
 		big_callsign(settings.contacts[contact_of(settings.target)], HOME_BIG_Y);
@@ -2186,8 +2189,8 @@ static void draw_activate(void) {
 	} else {
 		service_brief(text, sizeof(text));
 		line(1, text);
-		line(2, "Register it on");
-		line(3, "my.sbitx.net");
+		line(2, "Visit");
+		line(3, "my.sbitx.net/wbitx");
 	}
 	help("MENU: BACK");
 }
@@ -2600,16 +2603,24 @@ void screen_poll(long now) {
 
 		keys_set_kind(KEY_ENTER, is_kb ? BUTTON_HOLDING : BUTTON_HOLDING_REPEATING);
 	}
-	// a key while idle wakes the talkie and does nothing else (power.c)
-	if (keys_poll(now, &press)) {
-		if (power_is_idle()) {
+	// a key while idle wakes the talkie and does nothing else (power.c): its
+	// pin down at one look wakes it, and what the key says is let go by
+	// until every key is up again
+	{
+		int key = power_is_idle() ? keys_down_now() : -1;
+
+		if (key >= 0) {
+			console_say("POWER: WOKEN BY %s", keys_name(key));
 			power_wake(now);
 			touched_ms = now;
 			drawn_ms = now - DRAW_EVERY_MS;
-		} else {
-			take(&press, now);
+			is_waking_key = 1;
 		}
 	}
+	if (keys_poll(now, &press) && !is_waking_key)
+		take(&press, now);
+	if (is_waking_key && !keys_any_down())
+		is_waking_key = 0;
 	// on a network with no callsign: the code and where to add it, once;
 	// told its callsign (enrol.c), home
 	if (enrol_is_waiting() && !is_activate_shown
