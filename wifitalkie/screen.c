@@ -165,6 +165,8 @@
 #include <string.h>
 #include <strings.h>
 
+#include "esp_system.h"
+
 #include "auth.h"
 #include "console.h"
 #include "contacts.h"
@@ -260,6 +262,9 @@
 #define PAGE_WIFI_KEY 32
 #define PAGE_GRID 33
 #define PAGE_CW_VOLUME 34
+#define PAGE_WIPE 35
+// Wipe: the words "Wiped" shown this long before the talkie starts again
+#define WIPED_SHOWN_MS 1500
 // the tick after a Text page's title, all its words delivered
 #define TICK_WIDE 8
 #define TICK_GAP 3
@@ -326,6 +331,7 @@ static const struct item settings_items[] = {
 	{"Device key", PAGE_ACTIVATE},
 	{"Theme", PAGE_THEME},
 	{"Info", PAGE_INFO},
+	{"Wipe...", PAGE_WIPE},
 };
 
 static const struct item update_items[] = {
@@ -376,6 +382,7 @@ static int is_save_due;
 static long menu_down_ms;   // MENU went down on the home page, or 0
 static char last_key[TEXT_ROOM];
 static long touched_ms;
+static long wiped_ms;       // Wipe done, the talkie to start again, or 0
 static int is_waking_key;   // a key woke the talkie, and is not yet up
 static long polled_ms;
 static int page = PAGE_HOME;
@@ -1475,6 +1482,14 @@ static void take_page(const struct key_press *press, long now) {
 		take_choices(choices_of(page), press);
 		return;
 	}
+	// Wipe: ENTER clears every setting, and the talkie starts again
+	if (page == PAGE_WIPE && press->key == KEY_ENTER && !wiped_ms) {
+		settings_wipe();
+		console_say("WIPED, RESTARTING");
+		wiped_ms = now;
+		drawn_ms = now - DRAW_EVERY_MS;
+		return;
+	}
 	// From github.com: ENTER begins, and holds the loop until done
 	if (page == PAGE_UPDATE_GITHUB && press->key == KEY_ENTER) {
 		update_from_github();
@@ -2498,6 +2513,21 @@ static void draw_vox(void) {
 		help("ENTER: OFF  UP/DN: LEVEL");
 }
 
+// every setting cleared, as new from its box: asked first, ENTER to do it
+static void draw_wipe(void) {
+	title("Wipe");
+	if (wiped_ms) {
+		line(0, "Wiped.");
+		line(1, "Restarting...");
+		help("");
+		return;
+	}
+	line(0, "Clears the WiFi,");
+	line(1, "callsign, contacts");
+	line(2, "and device key");
+	help("ENTER: WIPE  MENU: BACK");
+}
+
 static void draw(long now) {
 	char text[TEXT_ROOM];
 
@@ -2574,6 +2604,8 @@ static void draw(long now) {
 		draw_info();
 	if (page == PAGE_ACTIVATE)
 		draw_activate();
+	if (page == PAGE_WIPE)
+		draw_wipe();
 }
 
 void screen_poll(long now) {
@@ -2753,6 +2785,8 @@ void screen_poll(long now) {
 		draw(now);
 	}
 	display_poll();
+	if (wiped_ms && now - wiped_ms >= WIPED_SHOWN_MS)
+		esp_restart();
 }
 
 // for the verb SCREEN: the page shown, the last key, and the display's

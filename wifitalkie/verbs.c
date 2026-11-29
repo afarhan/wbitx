@@ -44,6 +44,10 @@
 //     MEMORY                    the RAM free, and the settings' flash
 //     SLEEP                     sleep until a key is pressed (sleep.c)
 //     RESTART                   start the talkie again
+//     WIPE YES                  every setting cleared, and started again:
+//                               the WiFi, the callsign, the contacts and
+//                               the key, which must be added again at
+//                               my.sbitx.net/wbitx
 //
 // A verb that changes what the line to my.sbitx.net is made with, CALL,
 // SERVER, NEW_KEY and VOIP, has it made again. Whatever is set is kept
@@ -59,6 +63,8 @@
 #include "esp_system.h"
 #include "esp_pm.h"
 #include "esp_wifi.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
 #include "nvs.h"
 #include "driver/gpio.h"
 
@@ -517,12 +523,23 @@ void verbs_do(const char *line, long now) {
 		sleep_now();
 		return;
 	}
+	if (!strcmp(verb, "WIPE")) {
+		if (strcmp(first, "YES") && strcmp(first, "yes")) {
+			console_say("WIPE YES: CLEARS EVERY SETTING, THE WIFI, CALLSIGN, CONTACTS AND KEY, AND RESTARTS");
+			return;
+		}
+		settings_wipe();
+		console_say("WIPED, RESTARTING");
+		vTaskDelay(pdMS_TO_TICKS(100));
+		esp_restart();
+		return;
+	}
 	if (!strcmp(verb, "RESTART")) {
 		console_say("RESTARTING");
 		esp_restart();
 		return;
 	}
-	console_say("? %s: WIFI SCAN LINK RADIO CALL GRID FREQ SERVER KEY NEW_KEY VOIP PTT TONE VOL MIC LEVELS VOX GATE KEYS PIN SCREEN MICPIN DISPLAY AUDIO BATTERY STATUS MEMORY SLEEP RESTART", verb);
+	console_say("? %s: WIFI SCAN LINK RADIO CALL GRID FREQ SERVER KEY NEW_KEY VOIP PTT TONE VOL MIC LEVELS VOX GATE KEYS PIN SCREEN MICPIN DISPLAY AUDIO BATTERY STATUS MEMORY SLEEP RESTART WIPE", verb);
 }
 
 void verbs_poll(long now) {

@@ -77,6 +77,7 @@ extern struct settings settings;
 void settings_load(void);
 void settings_save(void);
 void settings_targets(void);
+void settings_wipe(void);
 
 #ifdef __cplusplus
 }

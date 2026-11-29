@@ -141,12 +141,30 @@ void settings_targets(void) {
 		settings.hz = settings.slot_hz[settings.target];
 }
 
+// set once wiped: nothing is written again before the restart, or a save
+// still due would put back what was wiped
+static int is_wiped;
+
+// every key in "talkie" gone, for WIPE and Settings, Wipe: at the next
+// power-up each field has its default, as a talkie new from its box has,
+// with a new key
+void settings_wipe(void) {
+	nvs_handle_t handle;
+
+	is_wiped = 1;
+	if (nvs_open(NAMESPACE, NVS_READWRITE, &handle) != ESP_OK)
+		return;
+	nvs_erase_all(handle);
+	nvs_commit(handle);
+	nvs_close(handle);
+}
+
 void settings_save(void) {
 	nvs_handle_t handle;
 	char key[KEY_ROOM];
 	int i;
 
-	if (nvs_open(NAMESPACE, NVS_READWRITE, &handle) != ESP_OK)
+	if (is_wiped || nvs_open(NAMESPACE, NVS_READWRITE, &handle) != ESP_OK)
 		return;
 	nvs_set_str(handle, "ssid", settings.ssid);
 	nvs_set_str(handle, "password", settings.password);
