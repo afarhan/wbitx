@@ -57,6 +57,7 @@ struct text_play {
 void text_begin(struct text *t);
 void text_add(struct text *t, const char *from, const char *to, const char *word);
 int text_runs_of(const struct text *t, const char *party, int *found, int most);
+void text_forget(struct text *t, const char *party);
 const struct text_run *text_run(const struct text *t, int i);
 void text_clock_set(struct text *t, long long unix_s, long now_ms);
 long long text_clock_now(const struct text *t, long now_ms);

@@ -25,7 +25,7 @@
 // is none, and code is empty again. MORSE_WORD_UNITS after it, with no
 // element keyed, the gap between words gives MORSE_WORD, once. Each element is given too, MORSE_DIT
 // or MORSE_DAH, as it begins, for the sidetone. morse_abort() empties code,
-// nothing taken.
+// nothing taken, and no MORSE_WORD due.
 //
 // It knows nothing of the ESP32, so tests/test_units.c tries it.
 
@@ -59,6 +59,9 @@ static const struct sign signs[] = {
 void morse_abort(struct morse *m) {
 	m->code[0] = 0;
 	m->length = 0;
+	// the gap after a character taken off is not the end of a word: the
+	// word left would go the moment ENTER held to take it off is let go
+	m->is_word_due = 0;
 }
 
 void morse_begin(struct morse *m, int wpm) {

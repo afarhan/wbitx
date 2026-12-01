@@ -69,7 +69,8 @@
 //                    foot, UP and DOWN to scroll; ENTER turns to sending
 //                    on the same page, a word at a time, keyed on the
 //                    paddles at the foot (sent at the gap after it), and
-//                    ENTER or MENU back to reading; MENU goes back. With
+//                    ENTER or MENU back to reading; MENU goes back. ENTER
+//                    held clears the page and what is keyed, not sent. With
 //                    the keyboard for typing, the keyboard is up while
 //                    sending, ENTER held sends a word, MENU held stops
 //     Volume         the volume on its bar, UP and DOWN to step it
@@ -991,8 +992,22 @@ static void text_sending(int is_on, long now) {
 	drawn_ms = now - DRAW_EVERY_MS;
 }
 
+// the Text page's party's words let go, those shown and the letters keyed
+// and not yet sent: what was sent has gone, and stays gone
+static void text_clear(long now) {
+	char party[TEXT_PARTY_ROOM];
+
+	target_party(opened, party, sizeof(party));
+	text_forget(&kept, party);
+	morse_abort(&morse);
+	entry_begin(&entry, ENTRY_ANY, "", TEXT_WORD_ROOM - 1);
+	text_back = 0;
+	console_say("TEXT CLEARED %s", party);
+	drawn_ms = now - DRAW_EVERY_MS;
+}
+
 // the Text page, reading: UP back to older lines, DOWN on to newer, ENTER
-// to sending, MENU back to the target's menu
+// to sending, ENTER held clears it, MENU back to the target's menu
 static void take_text(const struct key_press *press, long now) {
 	if (press->key == KEY_UP)
 		text_back++;
@@ -1000,6 +1015,8 @@ static void take_text(const struct key_press *press, long now) {
 		text_back--;
 	if (press->key == KEY_ENTER && press->what == BUTTON_PRESSED)
 		text_sending(1, now);
+	if (press->key == KEY_ENTER && press->what == BUTTON_HELD)
+		text_clear(now);
 	if (press->key == KEY_MENU && press->what == BUTTON_PRESSED)
 		go(PAGE_TARGET);
 }
@@ -1366,14 +1383,13 @@ static void take_entry(const struct key_press *press, long now) {
 		return;
 	}
 	// sending on the Text page: ENTER or MENU back to reading, the word
-	// keyed so far sent; ENTER held takes the last letter off
+	// keyed so far sent; ENTER held clears the page, and what is keyed
 	if (page == PAGE_TEXT) {
 		if (press->what == BUTTON_PRESSED && (press->key == KEY_ENTER || press->key == KEY_MENU)) {
 			morse_abort(&morse);
 			text_sending(0, now);
-		} else if (press->key == KEY_ENTER) {
-			morse_abort(&morse);
-			entry_delete(&entry);
+		} else if (press->key == KEY_ENTER && press->what == BUTTON_HELD) {
+			text_clear(now);
 		}
 		return;
 	}
@@ -2391,6 +2407,7 @@ static int text_wrap(const char *party) {
 static const char *text_help[] = {
 	"UP/DOWN: SCROLL",
 	"ENTER: SEND",
+	"HOLD ENTER: CLEAR",
 	"MENU: BACK",
 };
 
@@ -2399,7 +2416,7 @@ static const char *text_help[] = {
 static const char *text_send_help[] = {
 	"UP: DIT  DOWN: DAH",
 	"ENTER/MENU: STOP",
-	"HOLD ENTER: DELETE",
+	"HOLD ENTER: CLEAR",
 };
 
 #define TEXT_SEND_HELPS ((int)(sizeof(text_send_help) / sizeof(text_send_help[0])))
@@ -2674,6 +2691,11 @@ void screen_poll(long now) {
 	while (!service_is_online() && pending_count > 0)
 		pending_done(0);
 	is_keying = is_entering(page) && !is_keyboard();
+	// ENTER down stops the keyer's clock: on the Text page the gap between
+	// words, 7 units, would send the word keyed before ENTER is held (1 s)
+	// and clears it
+	if (is_keying && keys_is_down(KEY_ENTER))
+		is_keying = 0;
 	// the paddles, each element heard as it begins
 	// the speaker held ready for a tone while the paddles are in use and
 	// KEYING_READY_MS after, then let rest, so that it is not on and

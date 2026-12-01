@@ -578,6 +578,11 @@ static void test_morse(void) {
 	keyed_for(&m, 0, 1, &now, KEYED_TURN_MS, &letter);
 	morse_abort(&m);
 	expect(keyed_for(&m, 0, 0, &now, 10 * KEYED_UNIT_MS, &letter) == MORSE_NOTHING, "dropped, nothing is taken");
+	keyed_for(&m, 1, 0, &now, KEYED_TURN_MS, &letter);
+	expect(keyed_for(&m, 0, 0, &now, 4 * KEYED_UNIT_MS, &letter) == MORSE_LETTER, "a letter keyed");
+	morse_abort(&m);
+	expect(keyed_for(&m, 0, 0, &now, 20 * KEYED_UNIT_MS, &letter) == MORSE_NOTHING,
+		"dropped after a letter, no word is due");
 	morse_begin(&m, 1);
 	expect(m.unit_ms == MORSE_MS_A_WPM / MORSE_WPM_LEAST, "the speed is kept within its range");
 	printf("morse: iambic, every character, held, squeezed, kept, taken at the gap\n");
@@ -620,12 +625,23 @@ static void test_text(void) {
 	expect(text_runs_of(&t, "VU2XZ", found, TEXT_RUNS) == 2 && found[0] == 0 && found[1] == 1
 		&& text_runs_of(&t, "7074", found, TEXT_RUNS) == 1 && found[0] == 2,
 		"a party's runs are those from it and to it");
+	text_forget(&t, "VU2XZ");
+	expect(t.count == 1 && !strcmp(text_run(&t, 0)->words, "CQ")
+		&& text_runs_of(&t, "VU2XZ", found, TEXT_RUNS) == 0,
+		"a party's runs forgotten, the others kept");
+	text_add(&t, "W1AW", "7074", "DE");
+	expect(t.count == 1 && !strcmp(text_run(&t, 0)->words, "CQ DE"), "and words go on after");
 	for (i = 0; i < TEXT_RUNS + 5; i++) {
 		snprintf(word, sizeof(word), "W%d", i);
 		text_add(&t, i % 2 ? "A1A" : "B1B", "7074", word);
 	}
 	expect(t.count == TEXT_RUNS && !strcmp(text_run(&t, TEXT_RUNS - 1)->words, "W36")
 		&& !strcmp(text_run(&t, 0)->words, "W5"), "the oldest runs are let go");
+	text_add(&t, "VU2XZ", "7075", "X");
+	text_forget(&t, "7074");
+	expect(t.count == 1 && !strcmp(text_run(&t, 0)->words, "X"), "forgotten round the ring's end");
+	text_forget(&t, "VU2XZ");
+	expect(t.count == 0, "and to none");
 	expect(text_clock_now(&t, 1000) == -1, "no time before it is told");
 	text_clock_set(&t, 1763112000LL, 5000);
 	expect(text_clock_now(&t, 65000) == 1763112060LL, "the time is what was told, and millis() since");
@@ -642,7 +658,7 @@ static void test_text(void) {
 	text_play_add(&p, "E", 20);
 	expect(text_play_next(&p, 0, 0) == 0 && text_play_is_busy(&p), "nothing is begun while a voice is heard");
 	expect(text_play_next(&p, 10, 1) == 60, "and the word is played after");
-	printf("text: runs of words, the time, who spoke when, played as Morse\n");
+	printf("text: runs of words, forgotten, the time, who spoke when, played as Morse\n");
 }
 
 static void test_known(void) {

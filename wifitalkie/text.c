@@ -89,6 +89,27 @@ int text_runs_of(const struct text *t, const char *party, int *found, int most) 
 	return n;
 }
 
+// the runs from party or to it let go, the rest kept in their order: the
+// user's, ENTER held on its Text page (1 December 2026)
+void text_forget(struct text *t, const char *party) {
+	int base = (t->newest - t->count + 1 + TEXT_RUNS) % TEXT_RUNS;
+	int kept = 0;
+	int i;
+
+	// in place: a run is only ever moved back toward the oldest
+	for (i = 0; i < t->count; i++) {
+		struct text_run *run = &t->runs[(base + i) % TEXT_RUNS];
+
+		if (!strcmp(run->from, party) || !strcmp(run->to, party))
+			continue;
+		if (kept != i)
+			t->runs[(base + kept) % TEXT_RUNS] = *run;
+		kept++;
+	}
+	t->count = kept;
+	t->newest = (base + kept - 1 + TEXT_RUNS) % TEXT_RUNS;
+}
+
 void text_clock_set(struct text *t, long long unix_s, long now_ms) {
 	t->offset_ms = unix_s * 1000 - now_ms;
 	t->is_timed = 1;
