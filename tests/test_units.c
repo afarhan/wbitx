@@ -33,6 +33,7 @@
 #include "../wifitalkie/vox.h"
 #include "../wifitalkie/telephone.h"
 #include "../wifitalkie/voip_packet.h"
+#include "../wifitalkie/src/gsm/gsm.h"
 
 #define SETTLE_SAMPLES 200
 #define MEASURE_SAMPLES 1600
@@ -819,6 +820,55 @@ static void test_local_packet(void) {
 
 // a callsign as a frequency: above every frequency, one number for each,
 // the radio's name not part of it, and none for what cannot be called
+static void test_gsm_packet(void) {
+	uint8_t id[VOIP_STREAM_ID_BYTES] = {1, 2, 3, 4, 5, 6, 7, 8};
+	uint8_t sound[VOIP_GSM_SOUND_BYTES];
+	uint8_t packet[VOIP_GSM_PACKET_BYTES];
+	struct voip_heard heard;
+	int i;
+
+	for (i = 0; i < VOIP_GSM_SOUND_BYTES; i++)
+		sound[i] = (uint8_t)i;
+	expect(VOIP_GSM_PACKET_BYTES == 366 && VOIP_PRIVATE_PACKET_BYTES == 382, "GSM's lengths, as voip.py's");
+	voip_packet_make_gsm(packet, id, "down", 7074000, 9, sound);
+	expect(packet[VOIP_STREAM_ID_BYTES + 1] == VOIP_CODEC_GSM, "codec 1");
+	expect(voip_packet_open(packet, sizeof(packet), id, "down", &heard) == VOIP_OPENED, "GSM opens");
+	expect(heard.codec == VOIP_CODEC_GSM && heard.hz == 7074000 && heard.number == 9, "its head");
+	expect(!memcmp(heard.sound, sound, sizeof(sound)), "its ten frames");
+	expect(voip_packet_open(packet, sizeof(packet), id, "up", &heard) == VOIP_WRONG_TAG, "another key's tag");
+	expect(voip_packet_open(packet, VOIP_PACKET_BYTES, id, "down", &heard) != VOIP_OPENED,
+		"cut to mu-law's length, not opened");
+	packet[VOIP_STREAM_ID_BYTES + 1] = VOIP_CODEC_MULAW;
+	expect(voip_packet_open(packet, sizeof(packet), id, "down", &heard) != VOIP_OPENED,
+		"mu-law's codec in GSM's length, not opened");
+}
+
+// libgsm as built for the talkie: a tone through it comes back at its level
+static void test_gsm_coder(void) {
+	gsm coder = gsm_create();
+	gsm decoder = gsm_create();
+	gsm_signal tone[TELEPHONE_FRAME_SAMPLES];
+	gsm_signal back[TELEPHONE_FRAME_SAMPLES];
+	gsm_byte frame[VOIP_GSM_FRAME_BYTES];
+	int peak = 0;
+	int n;
+	int i;
+
+	expect(sizeof(gsm_frame) == VOIP_GSM_FRAME_BYTES, "a frame is 33 bytes");
+	for (n = 0; n < 10; n++) {
+		for (i = 0; i < TELEPHONE_FRAME_SAMPLES; i++)
+			tone[i] = (gsm_signal)(8000 * sin(2 * M_PI * 1000 * (n * TELEPHONE_FRAME_SAMPLES + i) / 8000.0));
+		gsm_encode(coder, tone, frame);
+		expect(gsm_decode(decoder, frame, back) == 0, "a frame of its own decodes");
+		for (i = 0; n == 9 && i < TELEPHONE_FRAME_SAMPLES; i++)
+			if (abs(back[i]) > peak)
+				peak = abs(back[i]);
+	}
+	expect(peak > 6000 && peak < 10000, "1 kHz at 8000 comes back near 8000");
+	gsm_destroy(coder);
+	gsm_destroy(decoder);
+}
+
 static void test_listen_fill(void) {
 	uint8_t sound[VOIP_SOUND_BYTES];
 	uint32_t slots[4] = {21090000, 7074000, 14230400, 7150000};
@@ -968,6 +1018,8 @@ int main(void) {
 	test_local_packet();
 	test_call_hz();
 	test_listen_fill();
+	test_gsm_packet();
+	test_gsm_coder();
 	test_receipt();
 	test_battery();
 	test_vox();

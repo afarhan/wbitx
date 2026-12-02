@@ -13,6 +13,7 @@ extern "C" {
 
 void speaker_open(void);
 void speaker_take(const uint8_t *ulaw, long now);
+void speaker_gsm(int is_gsm);
 void speaker_poll(long now);
 void speaker_mute(int is_muted);
 void speaker_tone(int ms);

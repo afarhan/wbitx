@@ -41,6 +41,22 @@
 // Morse sidetone sounds and VOX_QUIET_MS after, or it keys the talkie,
 // whose PTT mutes the speaker and cuts the tone short.
 //
+// GSM
+//
+// Speech goes to my.sbitx.net as GSM 06.10, the author's design of 2
+// December 2026, for mobile data: each twenty milliseconds of the
+// microphone's made a frame of 33 bytes by libgsm (src/gsm), and ten of
+// them sent in one packet, 200 ms, five a second, about 15 kbit/s where
+// mu-law's fifty were 78. An over's last packet is filled out with silence.
+// The talkie says gsm among what it allows (service.c), so it is sent GSM
+// as it came, decoded here a frame at a time into the speaker's queue,
+// which paces it as GSM (speaker_gsm()); a radio that speaks mu-law, an
+// sBitx, is still sent mu-law, and played as before. Local stays mu-law:
+// ESP-NOW takes 250 bytes at most. A packet marked private, encrypted by
+// talkies with a passphrase, is dropped: the passphrases are not built yet.
+// The longest each took, encoding a frame and decoding a packet, is in
+// voip_counts(), to watch the loop's time.
+//
 // F1, F2 AND F3
 //
 // The talkie listens to its three slots at once, the author's wish of 2
@@ -120,6 +136,8 @@
 #include "telephone.h"
 #include "voip.h"
 #include "voip_packet.h"
+#include "src/gsm/gsm.h"
+#include "esp_timer.h"
 
 #define NOT_OPEN (-1)
 #define TUNED_EVERY_MS 15000
@@ -193,6 +211,12 @@ static long talk_began_ms;
 static long talk_ended_ms;
 static uint32_t count_sent;
 static uint32_t count_heard;
+static gsm encoder;
+static gsm decoder;
+static uint8_t gsm_out[VOIP_GSM_SOUND_BYTES];	// the frames of the packet being made
+static int gsm_frames;
+static long encode_most_us;
+static long decode_most_us;
 static uint32_t count_refused;
 static uint32_t count_dropped;
 static int is_audio_on;
@@ -381,6 +405,47 @@ static void send_packet(int kind, const uint8_t *sound) {
 		count_sent++;
 }
 
+// the coders, made once, as the stream is first opened; 0 if there is no
+// heap for them
+static int is_coding(void) {
+	if (encoder == NULL)
+		encoder = gsm_create();
+	if (decoder == NULL)
+		decoder = gsm_create();
+	return encoder != NULL && decoder != NULL;
+}
+
+// the frames made so far sent in a packet of GSM, filled out with silence
+static void send_gsm(void) {
+	uint8_t packet[VOIP_GSM_PACKET_BYTES];
+	gsm_signal silence[TELEPHONE_FRAME_SAMPLES];
+
+	if (gsm_frames == 0)
+		return;
+	memset(silence, 0, sizeof(silence));
+	while (gsm_frames < VOIP_GSM_FRAMES)
+		gsm_encode(encoder, silence, gsm_out + VOIP_GSM_FRAME_BYTES * gsm_frames++);
+	gsm_frames = 0;
+	number_sent++;
+	voip_packet_make_gsm(packet, id, up_key, speech_hz(), number_sent, gsm_out);
+	if (send(fd, packet, sizeof(packet), 0) == (ssize_t)sizeof(packet))
+		count_sent++;
+}
+
+// a frame of the microphone's into the GSM packet being made, sent with
+// its tenth
+static void speak_gsm(int16_t samples[TELEPHONE_FRAME_SAMPLES]) {
+	int64_t began = esp_timer_get_time();
+	long took;
+
+	gsm_encode(encoder, samples, gsm_out + VOIP_GSM_FRAME_BYTES * gsm_frames++);
+	took = (long)(esp_timer_get_time() - began);
+	if (took > encode_most_us)
+		encode_most_us = took;
+	if (gsm_frames == VOIP_GSM_FRAMES)
+		send_gsm();
+}
+
 // one frame of the microphone's sent as speech, or the tone in its place
 static void speak_frame(int16_t samples[TELEPHONE_FRAME_SAMPLES]) {
 	uint8_t sound[TELEPHONE_FRAME_SAMPLES];
@@ -393,7 +458,10 @@ static void speak_frame(int16_t samples[TELEPHONE_FRAME_SAMPLES]) {
 		}
 		sound[i] = telephone_ulaw_of(samples[i]);
 	}
-	send_packet(VOIP_KIND_SPEECH, sound);
+	if (!settings.is_local && is_coding())
+		speak_gsm(samples);
+	else
+		send_packet(VOIP_KIND_SPEECH, sound);
 	audio_keep(sound);
 }
 
@@ -511,6 +579,30 @@ static int is_listened(uint32_t hz) {
 	return 0;
 }
 
+// a packet of GSM's ten frames decoded into the speaker's queue, and the
+// website's listeners'
+static void play_gsm(const uint8_t *frames, long now) {
+	gsm_signal samples[TELEPHONE_FRAME_SAMPLES];
+	uint8_t ulaw[TELEPHONE_FRAME_SAMPLES];
+	int64_t began = esp_timer_get_time();
+	long took;
+	int n;
+	int i;
+
+	speaker_gsm(1);
+	for (n = 0; n < VOIP_GSM_FRAMES; n++) {
+		if (gsm_decode(decoder, (gsm_byte *)frames + VOIP_GSM_FRAME_BYTES * n, samples) != 0)
+			memset(samples, 0, sizeof(samples));
+		for (i = 0; i < TELEPHONE_FRAME_SAMPLES; i++)
+			ulaw[i] = telephone_ulaw_of(samples[i]);
+		speaker_take(ulaw, now);
+		audio_keep(ulaw);
+	}
+	took = (long)(esp_timer_get_time() - began);
+	if (took > decode_most_us)
+		decode_most_us = took;
+}
+
 static void take(const uint8_t *packet, int length, int is_talking, long now) {
 	struct voip_heard heard;
 
@@ -529,11 +621,21 @@ static void take(const uint8_t *packet, int length, int is_talking, long now) {
 		count_dropped++;
 		return;
 	}
+	// private speech: no passphrases yet to open it with
+	if ((heard.codec & VOIP_PRIVATE) || (heard.codec == VOIP_CODEC_GSM && !is_coding())) {
+		count_dropped++;
+		return;
+	}
 	hearing_room = voip_room_of(heard.hz);
 	count_heard++;
 	power_wake(now);
-	speaker_take(heard.sound, now);
-	audio_keep(heard.sound);
+	if (heard.codec == VOIP_CODEC_GSM) {
+		play_gsm(heard.sound, now);
+	} else {
+		speaker_gsm(0);
+		speaker_take(heard.sound, now);
+		audio_keep(heard.sound);
+	}
 	if (!is_hearing || strcmp(heard.callsign, speaker_callsign)) {
 		if (is_hearing)
 			send_receipt(heard_ms + FRAME_MS);
@@ -545,7 +647,7 @@ static void take(const uint8_t *packet, int length, int is_talking, long now) {
 		window_heard = 0;
 		window_began_ms = now;
 	}
-	window_heard++;
+	window_heard += heard.codec == VOIP_CODEC_GSM ? VOIP_GSM_FRAMES : 1;
 	is_hearing = 1;
 	heard_ms = now;
 	if (now - window_began_ms + FRAME_MS >= RECEIPT_EVERY_MS)
@@ -591,7 +693,7 @@ static void take_local(const uint8_t *packet, int is_talking, long now) {
 }
 
 void voip_poll(long now) {
-	uint8_t packet[VOIP_PACKET_BYTES + 1];
+	uint8_t packet[VOIP_PACKET_MOST + 1];
 	int is_talking = ptt_is_down();
 	int got;
 
@@ -605,8 +707,11 @@ void voip_poll(long now) {
 		if (is_talking) {
 			forget_receipts();
 			talk_began_ms = now;
+			gsm_frames = 0;
 		} else {
 			talk_ended_ms = now;
+			if (fd != NOT_OPEN && !settings.is_local)
+				send_gsm();
 		}
 		if (is_talking && !is_linked())
 			console_say("PTT: NOT ONLINE, NOTHING IS SENT");
@@ -721,7 +826,7 @@ int voip_heard_by(char *text, int room_size) {
 }
 
 void voip_counts(char *text, int room_size) {
-	snprintf(text, room_size, "SENT %u HEARD %u REFUSED %u DROPPED %u",
+	snprintf(text, room_size, "SENT %u HEARD %u REFUSED %u DROPPED %u, GSM MOST %ld US A FRAME, %ld A PACKET",
 		(unsigned)count_sent, (unsigned)count_heard, (unsigned)count_refused,
-		(unsigned)count_dropped);
+		(unsigned)count_dropped, encode_most_us, decode_most_us);
 }

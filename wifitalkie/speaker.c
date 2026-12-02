@@ -52,6 +52,14 @@
 // MOST_MS, the internet having held up packets and let them go at once, is
 // cut back to TARGET_MS, once.
 //
+// Speech in GSM (voip.c) comes 200 ms at a time, five packets a second, so
+// its over is queued by GSM_PACING, speaker_gsm(): it begins once two
+// packets are in, or GSM_WAIT_MS after the first, so that one packet's
+// lateness on mobile data is not a gap, and keeps more, GSM_TARGET_MS. The
+// queue holds mu-law, a byte a sample, QUEUE_SAMPLES of them, a second, in
+// the RAM half a second of 16-bit samples took; mu-law is what came before
+// GSM, and GSM decoded is brought to it, losing nothing that is heard.
+//
 // VOL is put on each sample made, and playback.c makes it a duty for the
 // ring. While the PTT is down the queue is emptied and kept empty: the
 // talkie is one way at a time.
@@ -104,11 +112,16 @@
 #define RING_SAMPLES 4096
 #define RING_MS 32
 #define RING_FILLED_MOST (PLAYBACK_RATE_HZ / 1000 * RING_MS)
-#define QUEUE_SAMPLES 4096
+#define QUEUE_SAMPLES 8192
 #define SAMPLES_A_MS (TELEPHONE_RATE_HZ / 1000)
 #define START_MS 80
 #define TARGET_MS 80
 #define MOST_MS 300
+#define NEVER_MS 0x7fffffffL
+#define GSM_START_MS 400
+#define GSM_WAIT_MS 120
+#define GSM_TARGET_MS 180
+#define GSM_MOST_MS 700
 #define END_MS 500
 #define PACE_ONE 65536
 #define PACE_MOST_OFF 655
@@ -127,7 +140,18 @@
 static uint8_t ring[RING_SAMPLES];
 static volatile uint32_t ring_in;
 static volatile uint32_t ring_out;
-static int16_t queue[QUEUE_SAMPLES];
+static uint8_t queue[QUEUE_SAMPLES];	// mu-law
+// how the over being queued is paced: mu-law's, or GSM's
+struct pacing {
+	long start_ms;		// playing begins once this much is in
+	long wait_ms;		// or once this long has gone since the first came
+	long target_ms;
+	long most_ms;
+};
+static const struct pacing MULAW_PACING = {START_MS, NEVER_MS, TARGET_MS, MOST_MS};
+static const struct pacing GSM_PACING = {GSM_START_MS, GSM_WAIT_MS, GSM_TARGET_MS, GSM_MOST_MS};
+static const struct pacing *pacing = &MULAW_PACING;
+static long first_ms;	// when the first of the over waiting to begin came
 static uint32_t queue_in;
 static uint32_t queue_out;
 static int32_t fill_smoothed;
@@ -253,15 +277,22 @@ void speaker_take(const uint8_t *ulaw, long now) {
 
 	if (is_muted)
 		return;
-	if (queue_fill() + TELEPHONE_FRAME_SAMPLES > MOST_MS * SAMPLES_A_MS) {
-		queue_out = queue_in - TARGET_MS * SAMPLES_A_MS;
+	if (queue_fill() + TELEPHONE_FRAME_SAMPLES > (uint32_t)(pacing->most_ms * SAMPLES_A_MS)) {
+		queue_out = queue_in - (uint32_t)(pacing->target_ms * SAMPLES_A_MS);
 		count_cut++;
 	}
+	if (!is_playing && queue_fill() == 0)
+		first_ms = now;
 	for (i = 0; i < TELEPHONE_FRAME_SAMPLES; i++) {
-		queue[queue_in % QUEUE_SAMPLES] = telephone_linear_of(ulaw[i]);
+		queue[queue_in % QUEUE_SAMPLES] = ulaw[i];
 		queue_in++;
 	}
 	taken_ms = now;
+}
+
+// the speech to come is GSM's, 200 ms a packet, or mu-law's
+void speaker_gsm(int is_gsm) {
+	pacing = is_gsm ? &GSM_PACING : &MULAW_PACING;
 }
 
 static void ring_put(uint8_t duty) {
@@ -270,12 +301,12 @@ static void ring_put(uint8_t duty) {
 }
 
 // the pace of reading the queue, one being PACE_ONE: faster when it holds
-// more than TARGET_MS, slower when less
+// more than its target, slower when less
 static uint32_t pace(void) {
 	int32_t off;
 
 	fill_smoothed += (((int32_t)queue_fill() << FILL_FRACTION_SHIFT) - fill_smoothed) >> FILL_SMOOTH_SHIFT;
-	off = (int32_t)(((int64_t)(fill_smoothed >> FILL_FRACTION_SHIFT) - TARGET_MS * SAMPLES_A_MS)
+	off = (int32_t)(((int64_t)(fill_smoothed >> FILL_FRACTION_SHIFT) - pacing->target_ms * SAMPLES_A_MS)
 		* PACE_MOST_OFF / PACE_FULL_OFF_SAMPLES);
 	if (off > PACE_MOST_OFF)
 		off = PACE_MOST_OFF;
@@ -292,7 +323,7 @@ static int16_t queue_next(void) {
 		count_gap_samples++;
 		return 0;
 	}
-	sample = queue[queue_out % QUEUE_SAMPLES];
+	sample = telephone_linear_of(queue[queue_out % QUEUE_SAMPLES]);
 	queue_out++;
 	return sample;
 }
@@ -389,7 +420,8 @@ void speaker_poll(long now) {
 	}
 	if (is_muted)
 		tone_left = 0;
-	if (!is_playing && queue_fill() >= START_MS * SAMPLES_A_MS) {
+	if (!is_playing && (queue_fill() >= (uint32_t)(pacing->start_ms * SAMPLES_A_MS)
+			|| (queue_fill() > 0 && now - first_ms >= pacing->wait_ms))) {
 		is_playing = 1;
 		fill_smoothed = (int32_t)queue_fill() << FILL_FRACTION_SHIFT;
 	}

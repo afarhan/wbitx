@@ -39,7 +39,8 @@
 // ONCE IT IS UP
 //
 // The talkie says its grid, GRID with nothing after it if none is set, and
-// ALLOWS voip text streaming, as a radio with VOIP online does, with text
+// ALLOWS voip text streaming gsm, as a radio with VOIP online does, with text
+// and GSM (voip.c),
 // too, and anyone may listen to it, as to an sBitx (voip.c, WHAT IS
 // LISTENED TO: AUDIO ON and AUDIO OFF, and TUNED <FREQ> VOIP said here), and
 // then nothing but PING a minute, and the words of text the screen sends
@@ -541,7 +542,7 @@ static void line_poll(long now) {
 	}
 	if (!is_allows_told) {
 		is_allows_told = 1;
-		if (send_text("ALLOWS voip text streaming\n") < 0) {
+		if (send_text("ALLOWS voip text streaming gsm\n") < 0) {
 			lost(now, "ALLOWS could not be sent");
 			return;
 		}

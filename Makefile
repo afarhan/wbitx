@@ -35,6 +35,10 @@ SDK = build/sdk/esp32c3
 
 PLAIN = wifitalkie/auth.c wifitalkie/battery.c wifitalkie/button.c wifitalkie/contacts.c wifitalkie/dial.c wifitalkie/entry.c wifitalkie/morse.c wifitalkie/text.c wifitalkie/known.c wifitalkie/playback.c wifitalkie/sha256.c wifitalkie/speech.c wifitalkie/telephone.c wifitalkie/voip_packet.c wifitalkie/vox.c
 
+# libgsm's coder, as it came (wifitalkie/src/gsm/README.md): built apart for
+# the host, without our warnings, which its old C would fill the screen with
+GSM = $(wildcard wifitalkie/src/gsm/*.c)
+
 all: build/wifitalkie.ino.bin
 
 $(SDK)/sdkconfig: sdk/esp32c3.tar.xz
@@ -45,7 +49,7 @@ $(SDK)/sdkconfig: sdk/esp32c3.tar.xz
 	tar -xJf sdk/esp32c3.tar.xz -C build/sdk
 	touch $@
 
-build/wifitalkie.ino.bin: $(SDK)/sdkconfig wifitalkie/build_opt.h wifitalkie/*.c wifitalkie/*.cpp wifitalkie/*.h wifitalkie/*.ino
+build/wifitalkie.ino.bin: $(SDK)/sdkconfig wifitalkie/build_opt.h wifitalkie/*.c wifitalkie/*.cpp wifitalkie/*.h wifitalkie/*.ino $(GSM) wifitalkie/src/gsm/*.h
 	echo "#define FIRMWARE_BUILT $$(date +%s)LL" > wifitalkie/built.h
 	ARDUINO_BUILD_CACHE_PATH=$(CURDIR)/build/cache arduino-cli compile --fqbn $(FQBN) \
 		--warnings default --output-dir build --build-path $(CURDIR)/build/sketch \
@@ -60,8 +64,13 @@ upload: build/wifitalkie.ino.bin
 monitor:
 	python3 tools/talkie.py --port $(PORT)
 
-tests/test_units: tests/test_units.c $(PLAIN) wifitalkie/*.h
-	$(CC) $(CFLAGS) -o $@ tests/test_units.c $(PLAIN) -lm
+tests/libgsm.a: $(GSM) wifitalkie/src/gsm/*.h
+	rm -rf tests/gsm && mkdir -p tests/gsm
+	cd tests/gsm && $(CC) -O2 -w -c $(addprefix $(CURDIR)/,$(GSM))
+	$(AR) rcs $@ tests/gsm/*.o
+
+tests/test_units: tests/test_units.c $(PLAIN) wifitalkie/*.h tests/libgsm.a
+	$(CC) $(CFLAGS) -Iwifitalkie/src/gsm -o $@ tests/test_units.c $(PLAIN) tests/libgsm.a -lm
 
 tests/voip_tool: tests/voip_tool.c $(PLAIN) wifitalkie/*.h
 	$(CC) $(CFLAGS) -o $@ tests/voip_tool.c $(PLAIN) -lm
@@ -76,6 +85,6 @@ release: build/wifitalkie.ino.bin
 	@echo "firmware/ is built $$(cat firmware/version.txt); commit and push it for From github.com"
 
 clean:
-	rm -rf build tests/test_units tests/voip_tool
+	rm -rf build tests/test_units tests/voip_tool tests/libgsm.a tests/gsm
 
 .PHONY: all upload monitor check release clean

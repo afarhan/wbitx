@@ -25,6 +25,16 @@ extern "C" {
 #define VOIP_REPORT_BYTES 8
 #define VOIP_RECEIPT_BYTES (VOIP_STREAM_ID_BYTES + VOIP_HEAD_BYTES + VOIP_REPORT_BYTES + VOIP_TAG_BYTES)
 #define VOIP_CODEC_MULAW 0
+#define VOIP_CODEC_GSM 1
+#define VOIP_PRIVATE 0x80	// the codec's top bit: encrypted by the talkies
+#define VOIP_GSM_FRAME_BYTES 33
+#define VOIP_GSM_FRAMES 10
+#define VOIP_GSM_SOUND_BYTES (VOIP_GSM_FRAMES * VOIP_GSM_FRAME_BYTES)
+#define VOIP_GSM_PACKET_BYTES (VOIP_STREAM_ID_BYTES + VOIP_HEAD_BYTES + VOIP_GSM_SOUND_BYTES + VOIP_TAG_BYTES)
+#define VOIP_NONCE_BYTES 8
+#define VOIP_SEAL_BYTES 8
+#define VOIP_PRIVATE_PACKET_BYTES (VOIP_GSM_PACKET_BYTES + VOIP_NONCE_BYTES + VOIP_SEAL_BYTES)
+#define VOIP_PACKET_MOST VOIP_PRIVATE_PACKET_BYTES
 #define VOIP_AHEAD_MOST 3000
 #define VOIP_HZ_A_CHANNEL 1000
 // a frequency from here up is a callsign (voip_packet.c): 2^32 - 37^6
@@ -44,7 +54,8 @@ struct voip_heard {
 	char callsign[VOIP_CALLSIGN_ROOM];
 	uint32_t hz;
 	uint32_t number;
-	const uint8_t *sound;
+	int codec;		// VOIP_CODEC_MULAW, VOIP_CODEC_GSM, or with VOIP_PRIVATE
+	const uint8_t *sound;	// 160 bytes of mu-law, or ten GSM frames
 };
 
 // what a receipt says: who heard (the service writes in the listener's
@@ -69,6 +80,9 @@ void voip_packet_make(uint8_t packet[VOIP_PACKET_BYTES], const uint8_t id[VOIP_S
 void voip_packet_make_as(uint8_t packet[VOIP_PACKET_BYTES], const uint8_t id[VOIP_STREAM_ID_BYTES],
 	const char *key, const char *callsign, int kind, uint32_t hz, uint32_t number,
 	const uint8_t *sound);
+void voip_packet_make_gsm(uint8_t packet[VOIP_GSM_PACKET_BYTES],
+	const uint8_t id[VOIP_STREAM_ID_BYTES], const char *key, uint32_t hz, uint32_t number,
+	const uint8_t sound[VOIP_GSM_SOUND_BYTES]);
 int voip_packet_open(const uint8_t *packet, size_t length, const uint8_t id[VOIP_STREAM_ID_BYTES],
 	const char *key, struct voip_heard *heard);
 void voip_receipt_make(uint8_t packet[VOIP_RECEIPT_BYTES], const uint8_t id[VOIP_STREAM_ID_BYTES],

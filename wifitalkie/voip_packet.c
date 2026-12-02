@@ -59,6 +59,16 @@
 // length than theirs without a word and without counting it, so a receipt
 // changes nothing for them.
 //
+// GSM
+//
+// Speech may go as GSM 06.10, codec 1, ten frames of 33 bytes, 200 ms, in
+// a packet of VOIP_GSM_PACKET_BYTES, 366, the same head and tag about them,
+// for mobile data (PROTOCOL.md, "GSM, for mobile data"): about 15 kbit/s
+// where mu-law's is 78. The service sends a radio that takes it GSM as it
+// came. A packet whose codec has VOIP_PRIVATE is encrypted by the talkies,
+// 382 bytes; it is opened as one, its codec saying so, and voip.c does not
+// play it yet. A codec that is not its length's is not opened.
+//
 // MORE ROOMS
 //
 // A packet of kind 0 has no sound, so the talkie puts there the
@@ -215,24 +225,51 @@ void voip_packet_make(uint8_t packet[VOIP_PACKET_BYTES], const uint8_t id[VOIP_S
 
 // the same, with the callsign of who sends it written in, as the service
 // does going down; for Local (local.c), where there is no service
-void voip_packet_make_as(uint8_t packet[VOIP_PACKET_BYTES], const uint8_t id[VOIP_STREAM_ID_BYTES],
-		const char *key, const char *callsign, int kind, uint32_t hz, uint32_t number,
-		const uint8_t *sound) {
+// a packet of sound_bytes of sound, the tag after it
+static void make(uint8_t *packet, const uint8_t id[VOIP_STREAM_ID_BYTES], const char *key,
+		const char *callsign, int kind, int codec, uint32_t hz, uint32_t number,
+		const uint8_t *sound, size_t sound_bytes) {
 	uint8_t *head = packet + VOIP_STREAM_ID_BYTES;
 	uint8_t hash[SHA256_BYTES];
 	size_t length = strlen(callsign);
+	size_t tag_at = SOUND_AT + sound_bytes;
 
-	memset(packet, 0, VOIP_PACKET_BYTES);
+	memset(packet, 0, tag_at);
 	memcpy(packet, id, VOIP_STREAM_ID_BYTES);
 	memcpy(head + CALLSIGN_AT, callsign, length < VOIP_CALLSIGN_BYTES ? length : VOIP_CALLSIGN_BYTES);
 	head[KIND_AT] = (uint8_t)kind;
-	head[CODEC_AT] = VOIP_CODEC_MULAW;
+	head[CODEC_AT] = (uint8_t)codec;
 	put_be32(head + HZ_AT, hz);
 	put_be32(head + NUMBER_AT, number);
 	if (sound != NULL)
-		memcpy(packet + SOUND_AT, sound, VOIP_SOUND_BYTES);
-	hmac_sha256((const uint8_t *)key, strlen(key), packet, TAG_AT, hash);
-	memcpy(packet + TAG_AT, hash, VOIP_TAG_BYTES);
+		memcpy(packet + SOUND_AT, sound, sound_bytes);
+	hmac_sha256((const uint8_t *)key, strlen(key), packet, tag_at, hash);
+	memcpy(packet + tag_at, hash, VOIP_TAG_BYTES);
+}
+
+void voip_packet_make_as(uint8_t packet[VOIP_PACKET_BYTES], const uint8_t id[VOIP_STREAM_ID_BYTES],
+		const char *key, const char *callsign, int kind, uint32_t hz, uint32_t number,
+		const uint8_t *sound) {
+	make(packet, id, key, callsign, kind, VOIP_CODEC_MULAW, hz, number, sound, VOIP_SOUND_BYTES);
+}
+
+// speech as GSM, ten frames
+void voip_packet_make_gsm(uint8_t packet[VOIP_GSM_PACKET_BYTES],
+		const uint8_t id[VOIP_STREAM_ID_BYTES], const char *key, uint32_t hz, uint32_t number,
+		const uint8_t sound[VOIP_GSM_SOUND_BYTES]) {
+	make(packet, id, key, "", VOIP_KIND_SPEECH, VOIP_CODEC_GSM, hz, number, sound,
+		VOIP_GSM_SOUND_BYTES);
+}
+
+// the codec a packet of speech of this length has, or -1
+static int codec_of_length(size_t length) {
+	if (length == VOIP_PACKET_BYTES)
+		return VOIP_CODEC_MULAW;
+	if (length == VOIP_GSM_PACKET_BYTES)
+		return VOIP_CODEC_GSM;
+	if (length == VOIP_PRIVATE_PACKET_BYTES)
+		return VOIP_CODEC_GSM | VOIP_PRIVATE;
+	return -1;
 }
 
 // 1 if the tag at tag_at is the key's of all before it, compared to the end
@@ -251,12 +288,15 @@ int voip_packet_open(const uint8_t *packet, size_t length, const uint8_t id[VOIP
 		const char *key, struct voip_heard *heard) {
 	const uint8_t *head = packet + VOIP_STREAM_ID_BYTES;
 
-	if (length != VOIP_PACKET_BYTES || memcmp(packet, id, VOIP_STREAM_ID_BYTES) != 0)
+	int codec = codec_of_length(length);
+
+	if (codec < 0 || memcmp(packet, id, VOIP_STREAM_ID_BYTES) != 0)
 		return VOIP_NOT_OURS;
-	if (!is_tagged(packet, TAG_AT, key))
+	if (!is_tagged(packet, length - VOIP_TAG_BYTES, key))
 		return VOIP_WRONG_TAG;
-	if (head[KIND_AT] != VOIP_KIND_SPEECH || head[CODEC_AT] != VOIP_CODEC_MULAW)
+	if (head[KIND_AT] != VOIP_KIND_SPEECH || head[CODEC_AT] != codec)
 		return VOIP_NOT_SPEECH;
+	heard->codec = codec;
 	memcpy(heard->callsign, head + CALLSIGN_AT, VOIP_CALLSIGN_BYTES);
 	heard->callsign[VOIP_CALLSIGN_BYTES] = 0;
 	heard->hz = be32(head + HZ_AT);

@@ -14,3 +14,5 @@ wifitalkie/built.h
 
 # tools/talkie_log.py writes here
 logs/
+tests/libgsm.a
+tests/gsm/
