@@ -1,12 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Ashhar Farhan
 //
-// display.c — the 0.96 inch OLED, 128 by 64 dots, on I2C, drawn on less a
+// display.c — the 0.96 or 1.3 inch OLED, 128 by 64 dots, on I2C, drawn on less a
 // dot all round (DISPLAY_MARGIN, display.h).
 //
 // The module is an SSD1306 at address 0x3c, or 0x3d with its jumper moved;
-// both are tried. Some modules sold as the same are an SH1106, which has
-// 132 columns and shows ours two in: COLUMN_OFFSET is 2 for one of those.
+// both are tried. Some modules, the 1.3 inch ones most of all, are an SH1106,
+// which has 132 columns and shows ours two in: written from column 0, two
+// columns are lost at one edge and two never written show at the other. The
+// two are told apart by the status byte read before setup: an SH1106 has
+// its low four bits 0 or 8, an SSD1306 not (as Meshtastic tells them apart).
 // Both are written a page at a time, a page being a row of eight dots high
 // across the screen, a byte a column with the lowest bit at the top.
 //
@@ -37,7 +40,9 @@
 #define WAIT_MS 20
 #define PROBE_MS 50
 #define GLITCH_CYCLES 7
-#define COLUMN_OFFSET 0
+#define SH1106_OFFSET 2
+#define STATUS_LOW 0x0f
+#define SH1106_STATUS 0x08
 #define COMMANDS 0x00
 #define DATA 0x40
 #define PAGE_SET 0xb0
@@ -78,8 +83,22 @@ static uint8_t frame[DISPLAY_ROWS][DISPLAY_PANEL_WIDE];
 static uint8_t sent[DISPLAY_ROWS][DISPLAY_PANEL_WIDE];
 static int is_sent[DISPLAY_ROWS];
 static int next_page;
+static int column_offset;
+static uint8_t status;
 static long pages_sent;
 static long pages_failed;
+
+// the status byte, read as a command byte is written and one read back;
+// a module that does not answer is taken for an SSD1306
+static int is_sh1106(void) {
+	uint8_t ask = COMMANDS;
+	int low;
+
+	if (i2c_master_transmit_receive(device, &ask, 1, &status, 1, WAIT_MS) != ESP_OK)
+		return 0;
+	low = status & STATUS_LOW;
+	return low == 0 || low == SH1106_STATUS;
+}
 
 int display_open(void) {
 	i2c_master_bus_config_t bus_config = {
@@ -108,13 +127,19 @@ int display_open(void) {
 			return 0;
 		}
 	}
-	if (i2c_master_bus_add_device(bus, &device_config, &device) != ESP_OK
-			|| i2c_master_transmit(device, start, sizeof(start), WAIT_MS) != ESP_OK) {
+	if (i2c_master_bus_add_device(bus, &device_config, &device) != ESP_OK) {
+		console_say("DISPLAY: IT DID NOT START");
+		return 0;
+	}
+	column_offset = is_sh1106() ? SH1106_OFFSET : 0;
+	if (i2c_master_transmit(device, start, sizeof(start), WAIT_MS) != ESP_OK) {
 		console_say("DISPLAY: IT DID NOT START");
 		return 0;
 	}
 	is_open = 1;
-	console_say("DISPLAY AT 0X%02X", (unsigned)device_config.device_address);
+	console_say("DISPLAY AT 0X%02X, %s, STATUS 0X%02X",
+		(unsigned)device_config.device_address,
+		column_offset ? "SH1106" : "SSD1306", (unsigned)status);
 	return 1;
 }
 
@@ -264,8 +289,8 @@ static void send_page(int page) {
 	uint8_t where[] = {
 		COMMANDS,
 		(uint8_t)(PAGE_SET | page),
-		(uint8_t)(COLUMN_LOW_SET | (COLUMN_OFFSET & NIBBLE)),
-		(uint8_t)(COLUMN_HIGH_SET | (COLUMN_OFFSET >> NIBBLE_BITS)),
+		(uint8_t)(COLUMN_LOW_SET | (column_offset & NIBBLE)),
+		(uint8_t)(COLUMN_HIGH_SET | (column_offset >> NIBBLE_BITS)),
 	};
 	uint8_t data[DISPLAY_PANEL_WIDE + 1];
 
@@ -288,7 +313,8 @@ void display_describe(char *text, int room) {
 		snprintf(text, room, "DISPLAY NOT FOUND");
 		return;
 	}
-	snprintf(text, room, "DISPLAY %ld PAGES SENT, %ld FAILED", pages_sent, pages_failed);
+	snprintf(text, room, "DISPLAY %s, %ld PAGES SENT, %ld FAILED",
+		column_offset ? "SH1106" : "SSD1306", pages_sent, pages_failed);
 }
 
 void display_poll(void) {

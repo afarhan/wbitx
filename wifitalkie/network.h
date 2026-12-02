@@ -23,6 +23,7 @@ int network_failure(const char *ssid, int *rssi);
 void network_watch(const char *ssid);
 void network_local(int is_on);
 void network_off(void);
+void network_off_now(void);
 void network_on(void);
 void network_save_power(int is_saving);
 int network_is_up(void);

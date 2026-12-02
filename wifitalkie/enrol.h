@@ -12,6 +12,7 @@ extern "C" {
 void enrol_poll(long now);
 int enrol_is_waiting(void);
 int enrol_took(void);
+int enrol_is_asking(void);
 
 #ifdef __cplusplus
 }

@@ -67,6 +67,11 @@
 // Speech playing comes first, and the tone is not made. speaker_ready()
 // holds the rest at the middle while the keying page is up, so that a tone
 // starts at once and not REST_UP_MS later.
+// The PAM8403 is off while the talkie is idle (GPIO1, microphone_idle())
+// and is powered again as the speaker is unmuted; it plays nothing for a
+// while after, so the speaker is not ready until AMP_WAKE_MS after
+// unmuting: a word heard by a talkie just woken lost its first letters,
+// 2026-12-02.
 
 #include <math.h>
 #include <stdbool.h>
@@ -74,6 +79,7 @@
 #include <string.h>
 
 #include "driver/gptimer.h"
+#include "esp_timer.h"
 #include "esp_attr.h"
 #include "driver/gpio.h"
 #include "driver/ledc.h"
@@ -111,6 +117,7 @@
 #define FILL_FRACTION_SHIFT 8
 #define REST_UP_MS 100
 #define REST_DOWN_MS 250
+#define AMP_WAKE_MS 250
 #define SIDETONE_HZ 700
 #define SIDETONE_FULL 32000
 #define SIDETONE_RAMP_MS 5
@@ -140,6 +147,7 @@ _Static_assert(RING_FILLED_MOST < RING_SAMPLES, "the ring holds what the loop ke
 static uint32_t count_gap_samples;
 static uint32_t count_cut;
 static int is_ready;
+static int64_t unmuted_us;
 static int32_t tone_left;
 static int32_t tone_level;
 static int32_t tone_made;
@@ -364,7 +372,8 @@ void speaker_ready(int is_readying) {
 
 // 1 once the rest is at the middle, a tone to start at once
 int speaker_is_ready(void) {
-	return !is_muted && rest_duty == PWM_MIDDLE;
+	return !is_muted && rest_duty == PWM_MIDDLE
+		&& esp_timer_get_time() - unmuted_us >= AMP_WAKE_MS * 1000LL;
 }
 
 void speaker_poll(long now) {
@@ -409,6 +418,7 @@ void speaker_mute(int is_muting) {
 	// disabled, not only stopped, so that it lets go of its power
 	// management lock and the C3 may sleep while the talkie is idle
 	if (!is_muted) {
+		unmuted_us = esp_timer_get_time();
 		gptimer_enable(timer);
 		gptimer_start(timer);
 		return;

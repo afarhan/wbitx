@@ -42,6 +42,19 @@
 // reconnecting off, stops the driver itself, esp_wifi_disconnect(), lets
 // it settle, and sets the next, up to BEGIN_TRIES times.
 //
+// The radio off, RADIO OFF, is WiFi.mode(WIFI_OFF), which stops the driver
+// and destroys its netif. A socket still holding frames the driver gave
+// it frees them through that netif later, and the talkie panics: on
+// 2026-12-02 enrol's TLS handshake, mid-way, did (esp_pbuf_free, a call
+// through NULL), and so did the loop closing the service's line just after.
+// So every socket is closed first. While a task holds one, enrol's or the
+// GitHub update's TLS or the service's connector dialing, network_off()
+// only leaves the access point, which ends it, and network_poll() turns
+// the radio off once they are done; the loop's own, the line and the
+// VoIP's, service_drop() closes just before the radio goes off.
+// network_off_now() turns it off at once, for sleep_now(), after which
+// nothing runs again but a restart.
+//
 // network_ap_begin() puts up an access point of the talkie's own beside
 // the one it joins, for the setup portal (portal.cpp), and network_ap_end()
 // takes it down. While it is up the turn of the remembered is held: a
@@ -80,10 +93,13 @@
 #include "esp_wifi.h"
 
 #include "console.h"
+#include "enrol.h"
 #include "known.h"
 #include "local.h"
 #include "network.h"
+#include "service.h"
 #include "settings.h"
+#include "update.h"
 
 #define HOSTNAME "wifitalkie"
 #define TX_POWER WIFI_POWER_8_5dBm
@@ -119,6 +135,7 @@ static char trying[SETTINGS_SSID_ROOM];
 // change of reason, so that a join tried over and over does not fill the
 // console
 static int is_off;
+static int is_off_pending;	// off once no task holds a socket
 // the last failure of a join of failed_ssid, its reason and the signal it
 // was heard at, for the screen; network_failure()
 static char failed_ssid[SETTINGS_SSID_ROOM];
@@ -294,15 +311,40 @@ static void joined(void) {
 		settings_save();
 }
 
-void network_off(void) {
-	is_off = 1;
-	local_close();
+// 1 while a task's socket may hold the driver's frames
+static int is_socket_out(void) {
+	return enrol_is_asking() || update_is_fetching() || service_is_dialing();
+}
+
+static void radio_off(void) {
+	is_off_pending = 0;
+	service_drop();
 	WiFi.mode(WIFI_OFF);
 	console_say("RADIO OFF");
 }
 
+void network_off(void) {
+	is_off = 1;
+	local_close();
+	if (is_socket_out()) {
+		WiFi.disconnect();
+		is_off_pending = 1;
+		console_say("RADIO OFF ONCE THE SOCKETS ARE CLOSED");
+		return;
+	}
+	radio_off();
+}
+
+// for sleep_now(): off now, as nothing runs after it but a restart
+void network_off_now(void) {
+	is_off = 1;
+	local_close();
+	radio_off();
+}
+
 void network_on(void) {
 	is_off = 0;
+	is_off_pending = 0;
 	WiFi.mode(WIFI_STA);
 	WiFi.setTxPower(TX_POWER);
 	network_save_power(is_saving_power);
@@ -379,6 +421,8 @@ void network_poll(long now) {
 
 	if (is_scanning)
 		scan_poll();
+	if (is_off_pending && !is_socket_out())
+		radio_off();
 	if (is_off)
 		return;
 	if (!is_up && !is_scanning && !is_held && !settings.is_local && (settings.ssid[0] != 0 || known_count(&settings) > 0)

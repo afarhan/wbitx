@@ -78,6 +78,9 @@
 #include "driver/gpio.h"
 #include "esp_timer.h"
 
+// below this a cell would have browned the C3 out: there is none (battery.c)
+#define BATTERY_NO_CELL_MV 3050
+
 #include "battery.h"
 #include "console.h"
 #include "microphone.h"
@@ -350,6 +353,12 @@ int microphone_battery(int *millivolts) {
 		return MICROPHONE_UNKNOWN;
 #if BATTERY_DIVIDER_ON_CELL
 	*millivolts = battery_cell_mv(code_millivolts(code), settings.battery_offset_mv);
+	// no cell: the pin is held only by the pull-up against R12, and reads
+	// as a cell of some 2.9 V, which could not keep the C3 up; so a talkie
+	// running at that is on the USB (the author's, 2026-11-29, a board with
+	// no cell put to sleep as flat)
+	if (*millivolts < BATTERY_NO_CELL_MV)
+		return MICROPHONE_USB;
 #else
 	*millivolts = 2 * code_millivolts(code) + BATTERY_DIODE_MV;
 #endif

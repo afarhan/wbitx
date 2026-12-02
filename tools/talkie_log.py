@@ -65,6 +65,7 @@ def main():
     os.makedirs(LOGS, exist_ok=True)
     write("LOGGER STARTED")
     opened = {}       # device: (port, its serial number, what came short of a line)
+    refused = {}      # device: why it last would not open
     is_paused = False
     while True:
         if os.path.exists(PAUSE) != is_paused:
@@ -89,7 +90,12 @@ def main():
                 opened[device] = (open_port(device), number, b"")
                 write("%s %s PLUGGED IN" % (device, number))
             except (OSError, serial.SerialException) as why:
-                write("%s %s WOULD NOT OPEN: %s" % (device, number, why))
+                # a sleeping talkie's port: said once, not every half second
+                if refused.get(device) != str(why):
+                    write("%s %s WOULD NOT OPEN: %s" % (device, number, why))
+                    refused[device] = str(why)
+                continue
+            refused.pop(device, None)
         for device in list(opened):
             port, number, rest = opened[device]
             try:

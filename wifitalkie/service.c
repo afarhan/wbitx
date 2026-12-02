@@ -171,6 +171,22 @@ static void close_line(void) {
 	voip_audio_off();
 }
 
+// 1 while the connector task holds a socket it is dialing on
+int service_is_dialing(void) {
+	return state == STATE_CONNECTING && !is_connect_done;
+}
+
+// the line and the VoIP's socket closed now, while the WiFi's netif still
+// stands: network.cpp, before the radio is turned off (the frames they hold
+// are freed through it). service_poll() makes the line again once the
+// WiFi is back.
+void service_drop(void) {
+	if (state == STATE_OFF || service_is_dialing())
+		return;
+	close_line();
+	state = STATE_OFF;
+}
+
 static int no_answer(const char *because) {
 	snprintf(failed_because, sizeof(failed_because), "%s", because);
 	return AUTH_NO_ANSWER;

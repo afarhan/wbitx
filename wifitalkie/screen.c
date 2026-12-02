@@ -126,7 +126,7 @@
 //     Theme          Black, lit dots on black, or White, the display
 //                    turned over
 //     Info           the network, the address, the signal, the
-//                    callsign, the battery
+//                    callsign and the battery, the build (built.h)
 //
 // Info, Configure, the two Update pages and Device key stay up; the others
 // go home when idle.
@@ -195,6 +195,12 @@
 #include "sleep.h"
 #include "voip.h"
 #include "vox.h"
+
+#if __has_include("built.h")
+#include "built.h"
+#else
+#define FIRMWARE_BUILT 0LL
+#endif
 
 #define DRAW_EVERY_MS 200
 #define SAVE_AFTER_MS 2000
@@ -515,7 +521,7 @@ static int is_begun;
 static long keyed_ms = -KEYING_READY_MS;
 // a paddle pressed while the speaker woke, and since when it has woken; no
 // longer than WAKE_MOST_MS is waited for it
-#define WAKE_MOST_MS 300
+#define WAKE_MOST_MS 400
 static int is_dit_waiting;
 static int is_dah_waiting;
 static long waking_ms;
@@ -1506,7 +1512,7 @@ static void take_page(const struct key_press *press, long now) {
 		drawn_ms = now - DRAW_EVERY_MS;
 		return;
 	}
-	// From github.com: ENTER begins, and holds the loop until done
+	// From github.com: ENTER begins it, on a task of its own (update.cpp)
 	if (page == PAGE_UPDATE_GITHUB && press->key == KEY_ENTER) {
 		update_from_github();
 		touched_ms = now;
@@ -1892,12 +1898,14 @@ static void draw_info(void) {
 		snprintf(text, sizeof(text), "Signal %d dBm", network_rssi());
 		line(2, text);
 	}
-	snprintf(text, sizeof(text), "Call %s", settings.callsign);
-	line(3, text);
+	// the callsign and the battery share a line, to leave one for the build
 	if (microphone_battery(&millivolts) == MICROPHONE_BATTERY)
-		snprintf(text, sizeof(text), "Battery %d.%02d V", millivolts / 1000, millivolts % 1000 / 10);
+		snprintf(text, sizeof(text), "%s  %d.%02d V", settings.callsign,
+			millivolts / 1000, millivolts % 1000 / 10);
 	else
-		snprintf(text, sizeof(text), "On USB");
+		snprintf(text, sizeof(text), "%s  On USB", settings.callsign);
+	line(3, text);
+	snprintf(text, sizeof(text), "Build %lld", (long long)FIRMWARE_BUILT);
 	line(4, text);
 }
 
@@ -2760,10 +2768,13 @@ void screen_poll(long now) {
 			break;
 		}
 	}
-	// words heard, played while no voice is heard and nothing is keyed
+	// words heard, played while no voice is heard and nothing is keyed,
+	// and only once the speaker is up from rest: a tone asked for in its
+	// REST_UP_MS is held, and the next element's replaces it, so the first
+	// dits were lost (HI heard as .. .., 2026-12-02)
 	is_hearing = voip_hearing(hearing, sizeof(hearing));
 	ms = text_play_next(&play, now, !is_hearing && !ptt_is_down()
-		&& !keys_is_down(KEY_UP) && !keys_is_down(KEY_DOWN));
+		&& !keys_is_down(KEY_UP) && !keys_is_down(KEY_DOWN) && speaker_is_ready());
 	if (ms > 0)
 		speaker_tone_at(ms, settings.cw_volume);
 	// when each last spoke: the target as the PTT goes down, a voice as it

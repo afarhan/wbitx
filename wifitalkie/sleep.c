@@ -34,6 +34,7 @@
 #include "esp_rom_sys.h"
 #include "esp_sleep.h"
 #include "esp_system.h"
+#include "driver/usb_serial_jtag.h"
 
 #include "console.h"
 #include "display.h"
@@ -94,7 +95,7 @@ void sleep_now(void) {
 	display_off();
 	speaker_mute(1);
 	microphone_power(0);
-	network_off();
+	network_off_now();
 
 	gpio_sleep_sel_dis(PIN_MIC_POWER);
 	for (i = 0; i < WAKERS; i++) {
@@ -110,7 +111,10 @@ void sleep_poll(long now) {
 	int millivolts;
 	int page;
 
-	if (!IS_LOW_GUARDED || microphone_battery(&millivolts) != MICROPHONE_BATTERY
+	// on a computer's USB the cell is being charged, and sleeping would cut
+	// the console off; a charger's USB, with no cell, reads as MICROPHONE_USB
+	if (!IS_LOW_GUARDED || usb_serial_jtag_is_connected()
+			|| microphone_battery(&millivolts) != MICROPHONE_BATTERY
 			|| millivolts >= LOW_MV) {
 		is_low = 0;
 		return;

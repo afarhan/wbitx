@@ -162,7 +162,7 @@ static void say_battery(void) {
 		console_say("BATTERY %d.%02d V (CODE %d, PIN %d MV, OFFSET %d MV)", millivolts / 1000,
 			millivolts % 1000 / 10, code, pin_millivolts, (int)settings.battery_offset_mv);
 	else if (what == MICROPHONE_USB)
-		console_say("BATTERY ON USB");
+		console_say("BATTERY ON USB, NO CELL (CODE %d, PIN %d MV)", code, pin_millivolts);
 	else
 		console_say("BATTERY NOT READ YET");
 }

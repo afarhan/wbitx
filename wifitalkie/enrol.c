@@ -16,7 +16,9 @@
 //
 // The ask is made on a task of its own, ENROL_STACK, as the TLS handshake
 // takes a second or two on the C3, and the loop goes on meanwhile; the
-// loop takes up the answer.
+// loop takes up the answer. There is heap for one TLS session at a time, so
+// the update from GitHub waits on enrol_is_asking() before its own, and no
+// ask is begun while update_is_fetching().
 
 #include <stdio.h>
 #include <string.h>
@@ -31,6 +33,7 @@
 #include "network.h"
 #include "service.h"
 #include "settings.h"
+#include "update.h"
 
 #define ASK_MS 5000
 #define REFUSED_ASK_MS 30000
@@ -107,7 +110,8 @@ void enrol_poll(long now) {
 
 	if (is_answered)
 		take_answer();
-	if (!is_due() || is_asking || !network_is_up() || now - next_ms < 0)
+	// one TLS session at a time: the GitHub update's, if it is at work
+	if (!is_due() || is_asking || update_is_fetching() || !network_is_up() || now - next_ms < 0)
 		return;
 	next_ms = now + (settings.callsign[0] == 0 ? ASK_MS : REFUSED_ASK_MS);
 	service_code(shown);	// the cookie made, if there is none yet
@@ -119,6 +123,11 @@ void enrol_poll(long now) {
 // 1 while it waits to be added at my.sbitx.net, for the screen
 int enrol_is_waiting(void) {
 	return settings.callsign[0] == 0 && network_is_up();
+}
+
+// 1 while an ask is out, its TLS session holding the heap
+int enrol_is_asking(void) {
+	return is_asking;
 }
 
 // 1, once, when it has just been told its callsign

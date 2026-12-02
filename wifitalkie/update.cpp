@@ -42,14 +42,34 @@
 // A firmware still on trial cannot be replaced until it has passed it, the
 // first TRIAL_MS after starting.
 //
-// Writing the flash holds the loop up while the file comes in, some
-// seconds: the watchdog is fed at each piece, and the speaker may click.
-// The screen is not drawn by the loop then, so each piece that moves the
-// percentage draws it, screen_update_shown(), and so do the end and a
-// failure; the browser shows its own bar as it sends (portal.cpp).
+// The heap has room for one TLS session, some 40 KB at its peak, and a
+// talkie with no callsign asks my.sbitx.net for one over TLS every few
+// seconds (enrol.c). Both at once, the certificate's check ran out of
+// memory and the update was not reached (the author's, 2026-12-02); so it
+// first waits, ENROL_WAIT_MS at most, for an ask that is out to finish.
+// enrol_poll() begins no other while update_is_fetching(). Each step of the
+// https is given GITHUB_TIMEOUT_MS, under the watchdog's WATCHDOG_MS, so
+// that a slow one fails and says so, rather than restarting the talkie.
+//
+// From the portal, writing the flash holds the loop up while the file
+// comes in, some seconds: the watchdog is fed at each piece, and the
+// speaker may click. The screen is not drawn by the loop then, so each
+// piece that moves the percentage draws it, screen_update_shown(), and so
+// do the end and a failure; the browser shows its own bar as it sends
+// (portal.cpp).
+//
+// From GitHub the work is done on a task of its own, GITHUB_STACK, as
+// enrol.c does its TLS: the handshake, the version and a firmware of some
+// 1.4 MB take seconds, and the loop, the audio, the keys and the screen go
+// on meanwhile (the author's, 2026-12-02: held, the loop stopped for up to
+// 5.6 s a try). The loop draws the GitHub page from update_said() and
+// update_percent() as ever; the task only sets them, said under a lock,
+// and never draws. update_poll() restarts the talkie once it is done.
 
 #include <Arduino.h>
 #include <Update.h>
+#include <stdarg.h>
+#include <string.h>
 
 #include "esp_app_desc.h"
 #include "esp_crt_bundle.h"
@@ -60,6 +80,7 @@
 #include "esp_task_wdt.h"
 
 #include "console.h"
+#include "enrol.h"
 #include "network.h"
 #include "portal.h"
 #include "screen.h"
@@ -79,7 +100,11 @@
 #else
 #define FIRMWARE_BUILT 0LL
 #endif
-#define GITHUB_TIMEOUT_MS 15000
+#define GITHUB_TIMEOUT_MS 8000
+#define ENROL_WAIT_MS 20000
+#define ENROL_WAIT_STEP_MS 50
+#define GITHUB_STACK 8192
+#define GITHUB_PRIORITY 1
 #define GITHUB_RX_ROOM 4096
 #define GITHUB_TX_ROOM 1024
 
@@ -92,6 +117,22 @@ static int is_done;
 static long done_ms;
 static int is_trial_over;
 static char said[UPDATE_TEXT_ROOM];
+static volatile int is_fetching;
+static portMUX_TYPE said_lock = portMUX_INITIALIZER_UNLOCKED;
+
+// what is said of the update, for the screen: set by the loop, or by the
+// GitHub task while the loop reads it, so under a lock
+static void set_said(const char *format, ...) {
+	char text[UPDATE_TEXT_ROOM];
+	va_list args;
+
+	va_start(args, format);
+	vsnprintf(text, sizeof(text), format, args);
+	va_end(args);
+	portENTER_CRITICAL(&said_lock);
+	memcpy(said, text, sizeof(said));
+	portEXIT_CRITICAL(&said_lock);
+}
 
 static void progress(int read, int total);
 
@@ -105,7 +146,7 @@ extern "C" bool verifyRollbackLater(void) {
 void update_open(void) {
 	code = CODE_LEAST + (int)(esp_random() % CODE_SPAN);
 	is_open = 1;
-	said[0] = 0;
+	set_said("%s", "");
 	console_say("SETUP: THE FIRMWARE CODE IS %d", code);
 }
 
@@ -128,11 +169,21 @@ int update_code(void) {
 
 // how a sending goes, for the screen; empty before one
 void update_said(char *text, int room) {
-	snprintf(text, room, "%s", said);
+	char copy[UPDATE_TEXT_ROOM];
+
+	portENTER_CRITICAL(&said_lock);
+	memcpy(copy, said, sizeof(copy));
+	portEXIT_CRITICAL(&said_lock);
+	snprintf(text, room, "%s", copy);
+}
+
+// 1 while the GitHub task is at work: enrol waits, and the portal takes no file
+int update_is_fetching(void) {
+	return is_fetching;
 }
 
 int update_begin(size_t total) {
-	if (!is_open || is_done)
+	if (!is_open || is_done || is_fetching)
 		return 0;
 	if (Update.isRunning())
 		Update.abort();
@@ -143,7 +194,7 @@ int update_begin(size_t total) {
 		update_abort(Update.errorString());
 		return 0;
 	}
-	snprintf(said, sizeof(said), "RECEIVING");
+	set_said("RECEIVING");
 	console_say("UPDATE: RECEIVING %u BYTES", (unsigned)total);
 	screen_update_shown();
 	return 1;
@@ -176,7 +227,7 @@ int update_end(void) {
 	is_done = 1;
 	done_ms = (long)millis();
 	percent_shown = 100;
-	snprintf(said, sizeof(said), "DONE: RESTARTING");
+	set_said("DONE: RESTARTING");
 	console_say("UPDATE: %u BYTES WRITTEN, RESTARTING", (unsigned)written);
 	screen_update_shown();
 	return 1;
@@ -185,7 +236,7 @@ int update_end(void) {
 void update_abort(const char *why) {
 	if (Update.isRunning())
 		Update.abort();
-	snprintf(said, sizeof(said), "FAILED: %s", why);
+	set_said("FAILED: %s", why);
 	console_say("UPDATE FAILED: %s", why);
 	screen_update_shown();
 }
@@ -265,20 +316,33 @@ static void progress(int read, int total) {
 	}
 	if (percent != percent_shown) {
 		percent_shown = percent;
-		snprintf(said, sizeof(said), "RECEIVING %d%%", percent);
-		screen_update_shown();
+		set_said("RECEIVING %d%%", percent);
+		if (!is_fetching)	// the GitHub task never draws: the loop does
+			screen_update_shown();
 	}
 }
 
-static void github_failed(const char *why) {
-	snprintf(said, sizeof(said), "FAILED: %s", why);
-	console_say("UPDATE FROM GITHUB FAILED: %s", why);
-	screen_update_shown();
+// 1 once enrol's TLS session, if one is out, is done and its heap freed;
+// 0 if it is still out after ENROL_WAIT_MS
+static int enrol_done(void) {
+	long began = (long)millis();
+
+	while (enrol_is_asking()) {
+		if ((long)millis() - began >= ENROL_WAIT_MS)
+			return 0;
+		vTaskDelay(pdMS_TO_TICKS(ENROL_WAIT_STEP_MS));
+	}
+	return 1;
 }
 
-// the newest firmware from github.com, written and started into; it holds
-// the loop up until it is done, failed, or found to be the one running
-void update_from_github(void) {
+static void github_failed(const char *why) {
+	set_said("FAILED: %s", why);
+	console_say("UPDATE FROM GITHUB FAILED: %s", why);
+}
+
+// the GitHub task's work: the newest firmware from github.com, written and
+// marked to start into, or found to be the one running, or failed
+static void fetch(void) {
 	esp_http_client_config_t http = {};
 	esp_https_ota_config_t ota = {};
 	esp_https_ota_handle_t handle = NULL;
@@ -287,20 +351,11 @@ void update_from_github(void) {
 	esp_err_t err;
 	int total;
 
-	if (is_done || Update.isRunning())
-		return;
-	percent_said = -1;
-	percent_shown = 0;
-	if (!network_is_up()) {
-		github_failed("NO WIFI");
+	if (!enrol_done()) {
+		github_failed("BUSY, TRY AGAIN");
 		return;
 	}
-	snprintf(said, sizeof(said), "CHECKING");
-	console_say("UPDATE: CHECKING %s", GITHUB_VERSION_URL);
-	screen_update_shown();
-	esp_task_wdt_reset();
 	newest = github_built();
-	esp_task_wdt_reset();
 	if (newest == NOT_THERE) {
 		github_failed("NONE ON GITHUB");
 		return;
@@ -310,9 +365,8 @@ void update_from_github(void) {
 		return;
 	}
 	if (newest <= FIRMWARE_BUILT) {
-		snprintf(said, sizeof(said), "UP TO DATE");
+		set_said("UP TO DATE");
 		console_say("UPDATE: GITHUB HAS %lld, RUNNING %lld: UP TO DATE", newest, FIRMWARE_BUILT);
-		screen_update_shown();
 		return;
 	}
 	console_say("UPDATE: GITHUB HAS %lld, RUNNING %lld: TAKING IT", newest, FIRMWARE_BUILT);
@@ -323,9 +377,7 @@ void update_from_github(void) {
 	http.buffer_size_tx = GITHUB_TX_ROOM;
 	http.keep_alive_enable = true;
 	ota.http_config = &http;
-	esp_task_wdt_reset();
 	err = esp_https_ota_begin(&ota, &handle);
-	esp_task_wdt_reset();
 	if (err == ESP_ERR_OTA_ROLLBACK_INVALID_STATE) {
 		github_failed("ON TRIAL, TRY IN 30 S");
 		return;
@@ -342,10 +394,8 @@ void update_from_github(void) {
 	}
 	total = esp_https_ota_get_image_size(handle);
 	console_say("UPDATE: RECEIVING %d BYTES", total);
-	snprintf(said, sizeof(said), "RECEIVING 0%%");
-	screen_update_shown();
+	set_said("RECEIVING 0%%");
 	while ((err = esp_https_ota_perform(handle)) == ESP_ERR_HTTPS_OTA_IN_PROGRESS) {
-		esp_task_wdt_reset();
 		progress(esp_https_ota_get_image_len_read(handle), total);
 	}
 	if (err != ESP_OK || !esp_https_ota_is_complete_data_received(handle)) {
@@ -361,14 +411,40 @@ void update_from_github(void) {
 	is_done = 1;
 	done_ms = (long)millis();
 	percent_shown = 100;
-	snprintf(said, sizeof(said), "DONE: RESTARTING");
+	set_said("DONE: RESTARTING");
 	console_say("UPDATE: %d BYTES FROM GITHUB WRITTEN, RESTARTING", total);
-	screen_update_shown();
+}
+
+static void github_task(void *unused) {
+	(void)unused;
+	fetch();
+	is_fetching = 0;
+	vTaskDelete(NULL);
+}
+
+// the newest firmware from github.com: begun on its task, and the loop goes
+// on; the GitHub page shows how it goes
+void update_from_github(void) {
+	if (is_done || is_fetching || Update.isRunning())
+		return;
+	percent_said = -1;
+	percent_shown = 0;
+	if (!network_is_up()) {
+		github_failed("NO WIFI");
+		return;
+	}
+	set_said("CHECKING");
+	console_say("UPDATE: CHECKING %s", GITHUB_VERSION_URL);
+	is_fetching = 1;
+	if (xTaskCreate(github_task, "github", GITHUB_STACK, NULL, GITHUB_PRIORITY, NULL) != pdPASS) {
+		is_fetching = 0;
+		github_failed("NO MEMORY");
+	}
 }
 
 // the screen leaving the GitHub page: what was said is forgotten, unless
 // it is done and about to restart
 void update_forget(void) {
-	if (!is_done && !Update.isRunning())
-		said[0] = 0;
+	if (!is_done && !is_fetching && !Update.isRunning())
+		set_said("%s", "");
 }

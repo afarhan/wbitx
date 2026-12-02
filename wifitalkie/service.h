@@ -21,6 +21,8 @@ void service_code(char shown[AUTH_COOKIE_SHOWN_ROOM]);
 int service_is_online(void);
 int service_send_word(const char *to, int wpm, const char *word);
 int service_is_unregistered(void);
+int service_is_dialing(void);
+void service_drop(void);
 
 #ifdef __cplusplus
 }
