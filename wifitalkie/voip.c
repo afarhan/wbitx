@@ -41,11 +41,22 @@
 // Morse sidetone sounds and VOX_QUIET_MS after, or it keys the talkie,
 // whose PTT mutes the speaker and cuts the tone short.
 //
+// F1, F2 AND F3
+//
+// The talkie listens to its three slots at once, the author's wish of 2
+// December 2026, besides its dial and calls to itself: each packet of kind
+// 0 says the slots' frequencies (voip_listen_fill()), and the repeater puts
+// it in those channels too; it is sent again within TUNED_SOON_MS of a slot
+// changing, as for the dial. Speech still goes to the dial's alone. Only
+// one room is played at a time, the first heard, until it has been quiet
+// OVER_GAP_MS: two at once in the queue would be heard as neither. The
+// count shown, N HERE, is the dial's.
+//
 // WHAT IS HEARD
 //
 // A packet is taken if it is the stream's, its tag is right by the down key,
 // it is speech, its number is ahead of the last and not too far, and its
-// frequency is in the talkie's channel, or is a call (voip_is_call()),
+// frequency is in the talkie's channel or a slot's, or is a call (voip_is_call()),
 // which the repeater sends only to the account it calls; the speech then goes to the
 // speaker's queue. While the PTT is down nothing is taken: the talkie is
 // one way at a time, as a walkie-talkie is. The speaker's callsign, which
@@ -154,6 +165,8 @@ static uint32_t number_taken;
 static int is_taken_begun;
 static long tuned_ms;
 static long channel_told = -1;
+static uint8_t listen_told[VOIP_SOUND_BYTES];
+static uint32_t hearing_room;	// voip_room_of() the speaker's, while is_hearing
 static int is_tuned_begun;
 static char room[TEXT_ROOM];
 static int here = -1;
@@ -212,6 +225,7 @@ void voip_open(const struct sockaddr_in *service, const char *id_hex, const char
 	is_taken_begun = 0;
 	is_tuned_begun = 0;
 	channel_told = -1;
+	memset(listen_told, 0, sizeof(listen_told));
 	console_say("VOIP STREAM OPEN");
 }
 
@@ -310,6 +324,9 @@ void voip_close(void) {
 void voip_room_heard(long channel, int count) {
 	char said[TEXT_ROOM];
 
+	// the slots' counts come too, as the talkie is in their rooms
+	if (channel != voip_channel_of(settings.hz))
+		return;
 	here = count;
 	snprintf(said, sizeof(said), "%ld KHZ, %d HERE", channel, count);
 	if (!strcmp(said, room))
@@ -407,16 +424,20 @@ static void speak(int is_talking) {
 
 static void tell_where_tuned(long now) {
 	long channel = voip_channel_of(settings.hz);
+	uint8_t listening[VOIP_SOUND_BYTES];
 
 	if (fd == NOT_OPEN || settings.hz == 0 || settings.is_local)
 		return;
+	voip_listen_fill(listening, settings.slot_hz, SETTINGS_SLOTS, settings.hz);
 	if (is_tuned_begun && now - tuned_ms < TUNED_EVERY_MS
-			&& (channel == channel_told || now - tuned_ms < TUNED_SOON_MS))
+			&& ((channel == channel_told && !memcmp(listening, listen_told, sizeof(listening)))
+				|| now - tuned_ms < TUNED_SOON_MS))
 		return;
-	send_packet(VOIP_KIND_TUNED, NULL);
+	send_packet(VOIP_KIND_TUNED, listening);
 	is_tuned_begun = 1;
 	tuned_ms = now;
 	channel_told = channel;
+	memcpy(listen_told, listening, sizeof(listen_told));
 }
 
 // the listener's receipt to the speaker, for what was heard since the
@@ -478,6 +499,18 @@ static void forget_receipts(void) {
 	memset(receipt_ms, 0, sizeof(receipt_ms));
 }
 
+// a channel listened to: the dial's or a slot's
+static int is_listened(uint32_t hz) {
+	int i;
+
+	if (voip_channel_of(hz) == voip_channel_of(settings.hz))
+		return 1;
+	for (i = 0; i < SETTINGS_SLOTS; i++)
+		if (settings.slot_hz[i] != 0 && voip_channel_of(hz) == voip_channel_of(settings.slot_hz[i]))
+			return 1;
+	return 0;
+}
+
 static void take(const uint8_t *packet, int length, int is_talking, long now) {
 	struct voip_heard heard;
 
@@ -491,11 +524,12 @@ static void take(const uint8_t *packet, int length, int is_talking, long now) {
 	}
 	is_taken_begun = 1;
 	number_taken = heard.number;
-	if ((!voip_is_call(heard.hz) && voip_channel_of(heard.hz) != voip_channel_of(settings.hz))
-			|| is_talking) {
+	if ((!voip_is_call(heard.hz) && !is_listened(heard.hz)) || is_talking
+			|| (is_hearing && voip_room_of(heard.hz) != hearing_room)) {
 		count_dropped++;
 		return;
 	}
+	hearing_room = voip_room_of(heard.hz);
 	count_heard++;
 	power_wake(now);
 	speaker_take(heard.sound, now);
@@ -504,7 +538,10 @@ static void take(const uint8_t *packet, int length, int is_talking, long now) {
 		if (is_hearing)
 			send_receipt(heard_ms + FRAME_MS);
 		snprintf(speaker_callsign, sizeof(speaker_callsign), "%s", heard.callsign);
-		console_say("HEARD %s", speaker_callsign);
+		if (voip_is_call(heard.hz))
+			console_say("HEARD %s, A CALL", speaker_callsign);
+		else
+			console_say("HEARD %s ON %ld KHZ", speaker_callsign, voip_channel_of(heard.hz));
 		window_heard = 0;
 		window_began_ms = now;
 	}
@@ -635,6 +672,19 @@ int voip_busy(char *why, int room_size) {
 int voip_hearing(char *callsign, int room_size) {
 	snprintf(callsign, room_size, "%s", speaker_callsign);
 	return is_hearing;
+}
+
+// the slot whose room is heard, 0 to SETTINGS_SLOTS - 1; -1 for a call, or
+// the dial off the slots, or nothing heard
+int voip_hearing_slot(void) {
+	int i;
+
+	if (!is_hearing || voip_is_call(hearing_room))
+		return -1;
+	for (i = 0; i < SETTINGS_SLOTS; i++)
+		if (settings.slot_hz[i] != 0 && (uint32_t)voip_channel_of(settings.slot_hz[i]) == hearing_room)
+			return i;
+	return -1;
 }
 
 // while talking and a moment after, who hears and how much got through:

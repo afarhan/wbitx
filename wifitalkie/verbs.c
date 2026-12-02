@@ -86,6 +86,7 @@
 #include "update.h"
 #include "verbs.h"
 #include "voip.h"
+#include "voip_packet.h"
 #include "vox.h"
 
 #define SIDETONE_HEARD_MS 500
@@ -211,6 +212,9 @@ static void say_status(void) {
 	power_describe(text, sizeof(text));
 	console_say("POWER %s", text);
 	console_say("CALL %s  GRID %s  FREQ %u", settings.callsign, settings.grid, (unsigned)settings.hz);
+	// the slots, all three listened to (voip.c)
+	console_say("SLOTS F1 %u  F2 %u  F3 %u KHZ", (unsigned)voip_channel_of(settings.slot_hz[0]),
+		(unsigned)voip_channel_of(settings.slot_hz[1]), (unsigned)voip_channel_of(settings.slot_hz[2]));
 	console_say("SERVER %s %u", settings.host, (unsigned)settings.port);
 	auth_cookie_show(settings.cookie, shown);
 	console_say("KEY %s", shown);

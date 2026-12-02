@@ -31,6 +31,8 @@ extern "C" {
 #define VOIP_CALL_BASE 1729240887u
 #define VOIP_CALL_LETTERS 6
 #define VOIP_CALL_RADIX 37
+// the most rooms listened to besides the dial's (zbitxre voip.py LISTEN_MOST)
+#define VOIP_LISTEN_MOST 3
 
 #define VOIP_OPENED 0
 #define VOIP_NOT_OURS 1
@@ -59,6 +61,9 @@ int voip_id_of_hex(const char *hex, uint8_t id[VOIP_STREAM_ID_BYTES]);
 long voip_channel_of(uint32_t hz);
 uint32_t voip_call_hz(const char *callsign);
 int voip_is_call(uint32_t hz);
+int voip_listen_fill(uint8_t sound[VOIP_SOUND_BYTES], const uint32_t *hz, int count,
+	uint32_t dial_hz);
+uint32_t voip_room_of(uint32_t hz);
 void voip_packet_make(uint8_t packet[VOIP_PACKET_BYTES], const uint8_t id[VOIP_STREAM_ID_BYTES],
 	const char *key, int kind, uint32_t hz, uint32_t number, const uint8_t *sound);
 void voip_packet_make_as(uint8_t packet[VOIP_PACKET_BYTES], const uint8_t id[VOIP_STREAM_ID_BYTES],

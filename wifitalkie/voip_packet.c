@@ -58,6 +58,16 @@
 // repeater of before, and the sBitx's daemon, drop a packet of any other
 // length than theirs without a word and without counting it, so a receipt
 // changes nothing for them.
+//
+// MORE ROOMS
+//
+// A packet of kind 0 has no sound, so the talkie puts there the
+// frequencies it listens to besides its dial, VOIP_LISTEN_MOST at most,
+// four bytes each, the more significant first, in Hz, noughts after
+// (voip_listen_fill()); the repeater puts it in those channels too
+// (PROTOCOL.md, "More rooms to listen to"). All noughts is none, which is
+// what the repeater of before took, and still takes. voip_room_of() tells
+// one room heard from another: a channel, or a call to the talkie.
 
 #include <string.h>
 
@@ -86,6 +96,35 @@ static void put_be32(uint8_t *at, uint32_t value) {
 
 static uint32_t be32(const uint8_t *at) {
 	return (uint32_t)at[0] << 24 | (uint32_t)at[1] << 16 | (uint32_t)at[2] << 8 | at[3];
+}
+
+// the rooms listened to besides the dial's, each once, into a packet of
+// kind 0's sound; how many
+int voip_listen_fill(uint8_t sound[VOIP_SOUND_BYTES], const uint32_t *hz, int count,
+		uint32_t dial_hz) {
+	int put = 0;
+	int i;
+	int j;
+
+	memset(sound, 0, VOIP_SOUND_BYTES);
+	for (i = 0; i < count && put < VOIP_LISTEN_MOST; i++) {
+		int is_had = hz[i] == 0 || voip_is_call(hz[i])
+			|| voip_channel_of(hz[i]) == voip_channel_of(dial_hz);
+
+		for (j = 0; j < put && !is_had; j++)
+			is_had = voip_channel_of(be32(sound + 4 * j)) == voip_channel_of(hz[i]);
+		if (is_had)
+			continue;
+		put_be32(sound + 4 * put, hz[i]);
+		put++;
+	}
+	return put;
+}
+
+// a room: a channel, or a call, which is its own number, far above any
+// channel
+uint32_t voip_room_of(uint32_t hz) {
+	return voip_is_call(hz) ? hz : (uint32_t)voip_channel_of(hz);
 }
 
 // held to 16 bits

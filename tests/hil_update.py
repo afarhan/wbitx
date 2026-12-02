@@ -312,6 +312,9 @@ def main():
     finally:
         for role, talkie in talkies.items():
             said = originals.get(role, {})
+            if role == "fresh" and said.get("call"):
+                talkie.close()   # not fresh, so not run: left as it was
+                continue
             if role == "fresh":
                 talkie.send("CALL")
                 talkie.send("SERVER my.sbitx.net 8081")

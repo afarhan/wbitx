@@ -26,6 +26,7 @@ void voip_counts(char *text, int room);
 int voip_here(void);
 int voip_busy(char *why, int room_size);
 int voip_hearing(char *callsign, int room);
+int voip_hearing_slot(void);
 int voip_heard_by(char *text, int room_size);
 
 #ifdef __cplusplus

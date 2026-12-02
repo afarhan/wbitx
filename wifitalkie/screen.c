@@ -1706,7 +1706,7 @@ static void online_mark(int x) {
 	display_fill(x + edge, y + 1, 1, ONLINE_SIZE - 2);
 }
 
-// who speaks; or, talking, who hears (voip_heard_by()); or how many are in
+// who speaks, and in which slot; or, talking, who hears (voip_heard_by()); or how many are in
 // the room; or, not online, a few words on why
 static void state_line(int y) {
 	char text[TEXT_ROOM];
@@ -1718,6 +1718,9 @@ static void state_line(int y) {
 		snprintf(text, sizeof(text), "%s: %s", heard_from, heard_word);
 	} else if (voip_hearing(why, sizeof(why)) && settings.is_local) {
 		snprintf(text, sizeof(text), "Heard %s %d", why, local_rssi());
+	} else if (voip_hearing(why, sizeof(why)) && voip_hearing_slot() >= 0) {
+		// which of F1, F2 and F3, the talkie listening to all three
+		snprintf(text, sizeof(text), "Heard %s F%d", why, voip_hearing_slot() + 1);
 	} else if (voip_hearing(why, sizeof(why))) {
 		snprintf(text, sizeof(text), "Heard %s", why);
 	} else if (!service_is_online()) {

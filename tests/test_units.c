@@ -819,6 +819,25 @@ static void test_local_packet(void) {
 
 // a callsign as a frequency: above every frequency, one number for each,
 // the radio's name not part of it, and none for what cannot be called
+static void test_listen_fill(void) {
+	uint8_t sound[VOIP_SOUND_BYTES];
+	uint32_t slots[4] = {21090000, 7074000, 14230400, 7150000};
+	uint32_t same[3] = {7074000, 7074300, 0};
+
+	memset(sound, 0x55, sizeof(sound));
+	expect(voip_listen_fill(sound, slots, 4, 21090000) == 3, "three rooms besides the dial's");
+	expect(sound[0] == 0x00 && sound[1] == 0x6b && sound[2] == 0xf0 && sound[3] == 0xd0,
+		"7074000 in Hz, the more significant byte first");
+	expect(sound[12] == 0 && sound[159] == 0, "noughts after");
+	expect(voip_listen_fill(sound, same, 3, 21090000) == 1, "a channel once, a blank slot none");
+	expect(voip_listen_fill(sound, slots, 1, 21090400) == 0, "the dial's own channel is not said");
+	slots[0] = voip_call_hz("VU2ESE");
+	expect(voip_listen_fill(sound, slots, 1, 7074000) == 0, "a call is not a room to listen to");
+	expect(voip_room_of(7074400) == 7074, "a channel's room is its kHz");
+	expect(voip_room_of(slots[0]) == slots[0], "a call's room is its own number");
+	expect(voip_room_of(slots[0]) != voip_room_of(7074000), "a call is not a channel");
+}
+
 static void test_call_hz(void) {
 	expect(voip_call_hz("A") == VOIP_CALL_BASE + 11u * 37 * 37 * 37 * 37 * 37, "A is 11 then five blanks");
 	expect(voip_call_hz("ZZZZZZ") == 0xffffffffu, "ZZZZZZ is the last number there is");
@@ -948,6 +967,7 @@ int main(void) {
 	test_stretch();
 	test_local_packet();
 	test_call_hz();
+	test_listen_fill();
 	test_receipt();
 	test_battery();
 	test_vox();
