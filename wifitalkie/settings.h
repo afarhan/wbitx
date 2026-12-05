@@ -22,13 +22,17 @@ extern "C" {
 // settings.target: a slot, 0 to SETTINGS_SLOTS - 1, or from this on a
 // contact, SETTINGS_TARGET_CONTACT + its place
 #define SETTINGS_TARGET_CONTACT 8
-// the slots' frequencies before any is set
-#define SETTINGS_DEFAULT_SLOT_HZ {21090000, 7074000, 14200000}
+// the slots' frequencies before any is set: F1 the wBitx calling channel,
+// 27185 kHz, CB channel 19, the author's of 2026-12-05, outside the ham
+// bands so that a bridge to radios one day clashes with nothing
+#define SETTINGS_DEFAULT_SLOT_HZ {27185000, 7074000, 14200000}
 #define SETTINGS_CALLSIGN_ROOM 16
 #define SETTINGS_GRID_ROOM 12
 #define SETTINGS_HOST_ROOM 64
 #define SETTINGS_STRETCHED_FOR_ROOM (SETTINGS_CALLSIGN_ROOM + AUTH_COOKIE_ROOM + 1)
-#define SETTINGS_DEFAULT_HOST "my.sbitx.net"
+#define SETTINGS_DEFAULT_HOST "wbitx.net"
+// the same service's name before 2026-12-05, kept by talkies from before
+#define SETTINGS_OLD_HOST "my.sbitx.net"
 #define SETTINGS_DEFAULT_PORT 8081
 #define SETTINGS_DEFAULT_VOLUME 50
 #define SETTINGS_DEFAULT_MIC 50
@@ -50,6 +54,8 @@ struct settings {
 	char stretched[SHA256_HEX_ROOM];
 	char stretched_for[SETTINGS_STRETCHED_FOR_ROOM];
 	uint32_t is_voip_online;
+	uint32_t is_registered;      // the callsign is an account's: AUTH radio, not guest
+	uint32_t is_visible;         // on the globe, in Presence, online to contacts
 	uint32_t volume;
 	uint32_t mic;
 	uint32_t is_gate;            // speech.c's gate: the gaps as comfort noise, GATE

@@ -17,6 +17,9 @@
 // The cookie is kept here, and its stretch beside it with what it was made
 // for, "<callsign> <cookie>", so that the stretch is not done again at
 // every power-up; service.c does it again when the two no longer match.
+// Whether the callsign is registered, an account's, is kept as "registered";
+// a talkie from before there were guests has none, and is taken to be
+// registered if it has a callsign, as every such talkie had to be.
 //
 // Writing to the flash holds up the speaker's timer for a moment; a verb
 // typed in the middle of an over may click.
@@ -64,6 +67,7 @@ void settings_load(void) {
 	settings.sidetone = SETTINGS_DEFAULT_SIDETONE;
 	settings.cw_volume = SETTINGS_DEFAULT_SIDETONE;
 	settings.is_voip_online = 1;
+	settings.is_visible = 1;
 	if (nvs_open(NAMESPACE, NVS_READONLY, &handle) != ESP_OK)
 		return;
 	text_get(handle, "ssid", settings.ssid, sizeof(settings.ssid));
@@ -71,12 +75,21 @@ void settings_load(void) {
 	text_get(handle, "callsign", settings.callsign, sizeof(settings.callsign));
 	text_get(handle, "grid", settings.grid, sizeof(settings.grid));
 	text_get(handle, "host", settings.host, sizeof(settings.host));
+	// everything is wbitx.net now, the author's of 2026-12-05: the same
+	// service, on the same address, by its new name
+	if (!strcmp(settings.host, SETTINGS_OLD_HOST))
+		snprintf(settings.host, sizeof(settings.host), "%s", SETTINGS_DEFAULT_HOST);
 	number_get(handle, "port", &settings.port);
 	number_get(handle, "hz", &settings.hz);
 	text_get(handle, "cookie", settings.cookie, sizeof(settings.cookie));
 	text_get(handle, "stretched", settings.stretched, sizeof(settings.stretched));
 	text_get(handle, "stretched_for", settings.stretched_for, sizeof(settings.stretched_for));
 	number_get(handle, "voip", &settings.is_voip_online);
+	number_get(handle, "visible", &settings.is_visible);
+	settings.is_registered = UINT32_MAX;
+	number_get(handle, "registered", &settings.is_registered);
+	if (settings.is_registered == UINT32_MAX)
+		settings.is_registered = settings.callsign[0] != 0;
 	number_get(handle, "volume", &settings.volume);
 	number_get(handle, "mic", &settings.mic);
 	number_get(handle, "vox", &settings.is_gate);
@@ -177,6 +190,8 @@ void settings_save(void) {
 	nvs_set_str(handle, "stretched", settings.stretched);
 	nvs_set_str(handle, "stretched_for", settings.stretched_for);
 	nvs_set_u32(handle, "voip", settings.is_voip_online);
+	nvs_set_u32(handle, "visible", settings.is_visible);
+	nvs_set_u32(handle, "registered", settings.is_registered);
 	nvs_set_u32(handle, "volume", settings.volume);
 	nvs_set_u32(handle, "mic", settings.mic);
 	nvs_set_u32(handle, "vox", settings.is_gate);

@@ -42,13 +42,11 @@
 // A firmware still on trial cannot be replaced until it has passed it, the
 // first TRIAL_MS after starting.
 //
-// The heap has room for one TLS session, some 40 KB at its peak, and a
-// talkie with no callsign asks my.sbitx.net for one over TLS every few
-// seconds (enrol.c). Both at once, the certificate's check ran out of
-// memory and the update was not reached (the author's, 2026-12-02); so it
-// first waits, ENROL_WAIT_MS at most, for an ask that is out to finish.
-// enrol_poll() begins no other while update_is_fetching(). Each step of the
-// https is given GITHUB_TIMEOUT_MS, under the watchdog's WATCHDOG_MS, so
+// The heap has room for one TLS session, some 40 KB at its peak. Until
+// 2026-12-05 a talkie with no callsign also asked my.sbitx.net for one over
+// TLS (enrol.c), and the two had to wait on each other; a talkie now talks
+// as a guest and learns its callsign on its own line (service.c), and this
+// is the only TLS left. Each step of the https is given GITHUB_TIMEOUT_MS, under the watchdog's WATCHDOG_MS, so
 // that a slow one fails and says so, rather than restarting the talkie.
 //
 // From the portal, writing the flash holds the loop up while the file
@@ -58,8 +56,7 @@
 // do the end and a failure; the browser shows its own bar as it sends
 // (portal.cpp).
 //
-// From GitHub the work is done on a task of its own, GITHUB_STACK, as
-// enrol.c does its TLS: the handshake, the version and a firmware of some
+// From GitHub the work is done on a task of its own, GITHUB_STACK: the handshake, the version and a firmware of some
 // 1.4 MB take seconds, and the loop, the audio, the keys and the screen go
 // on meanwhile (the author's, 2026-12-02: held, the loop stopped for up to
 // 5.6 s a try). The loop draws the GitHub page from update_said() and
@@ -80,7 +77,6 @@
 #include "esp_task_wdt.h"
 
 #include "console.h"
-#include "enrol.h"
 #include "network.h"
 #include "portal.h"
 #include "screen.h"
@@ -101,8 +97,6 @@
 #define FIRMWARE_BUILT 0LL
 #endif
 #define GITHUB_TIMEOUT_MS 8000
-#define ENROL_WAIT_MS 20000
-#define ENROL_WAIT_STEP_MS 50
 #define GITHUB_STACK 8192
 #define GITHUB_PRIORITY 1
 #define GITHUB_RX_ROOM 4096
@@ -177,7 +171,7 @@ void update_said(char *text, int room) {
 	snprintf(text, room, "%s", copy);
 }
 
-// 1 while the GitHub task is at work: enrol waits, and the portal takes no file
+// 1 while the GitHub task is at work: the portal takes no file
 int update_is_fetching(void) {
 	return is_fetching;
 }
@@ -322,19 +316,6 @@ static void progress(int read, int total) {
 	}
 }
 
-// 1 once enrol's TLS session, if one is out, is done and its heap freed;
-// 0 if it is still out after ENROL_WAIT_MS
-static int enrol_done(void) {
-	long began = (long)millis();
-
-	while (enrol_is_asking()) {
-		if ((long)millis() - began >= ENROL_WAIT_MS)
-			return 0;
-		vTaskDelay(pdMS_TO_TICKS(ENROL_WAIT_STEP_MS));
-	}
-	return 1;
-}
-
 static void github_failed(const char *why) {
 	set_said("FAILED: %s", why);
 	console_say("UPDATE FROM GITHUB FAILED: %s", why);
@@ -351,10 +332,6 @@ static void fetch(void) {
 	esp_err_t err;
 	int total;
 
-	if (!enrol_done()) {
-		github_failed("BUSY, TRY AGAIN");
-		return;
-	}
 	newest = github_built();
 	if (newest == NOT_THERE) {
 		github_failed("NONE ON GITHUB");

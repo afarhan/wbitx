@@ -51,10 +51,11 @@
 // address comes to /update, with no tabs, and the talkie's screen shows
 // the code it asks for.
 //
-// A talkie new from its box is not set up here but on itself, the
-// author's flow of 2026-11-25: its WiFi page, then its code shown with
-// my.sbitx.net/wbitx, where the owner adds it (enrol.c, screen.c). These
-// pages are for what is set later.
+// A talkie new from its box is set up on itself, its WiFi page, and talks
+// as soon as it joins, as a guest: the author's flow of 2026-12-05. A
+// callsign, and registering it at wbitx.net/manage with the activation
+// code, are optional and come later (service.c). These pages are for what
+// is set later; first time here, the WiFi first and then the callsign.
 //
 // JOIN keeps the network with its key (known.c) as the one set, says on
 // the page that the talkie is joining it, and JOIN_CLOSE_MS later closes
@@ -291,7 +292,7 @@ static void show_networks(void) {
 	else
 		page += "Not joined to any network.";
 	if (is_first_time)
-		page += "</p><p><b>Step 2 of 3.</b> Choose the WiFi the talkie will use:</p>";
+		page += "</p><p><b>Step 1 of 2.</b> Choose the WiFi the talkie will use:</p>";
 	else
 		page += "</p><p><b>Choose a network to join:</b></p>";
 	if (network_is_scanning())
@@ -370,40 +371,37 @@ static void show_network(void) {
 static void show_callsign(void) {
 	char shown[AUTH_COOKIE_SHOWN_ROOM];
 	String page;
-	int is_set = settings.callsign[0] != 0;
 
 	tab = TAB_USER;
-	begin_page(page, is_set ? "User" : "Welcome");
-	if (!is_set)
-		page += "<p><b>Step 1 of 3.</b> The callsign this talkie goes by.</p>";
-	else
-		page += "<h2>Callsign</h2>";
+	begin_page(page, "User");
+	page += "<h2>Callsign</h2><p><small>Optional: 4 to 6 letters and figures, a ham's "
+		"callsign or any name. Without one the others see this talkie as ANON.</small></p>";
 	page += "<form method=post action=/callsign>"
 		"<input name=call placeholder=Callsign maxlength=15 autocapitalize=characters autofocus value=\"";
 	page += html(settings.callsign);
 	page += "\"><button class=go>Save</button></form>";
-	if (is_set) {
-		service_code(shown);
-		page += "<h2>Activation code</h2><p class=code>";
-		page += html(shown);
-		page += "</p><p><small>Visit my.sbitx.net/wbitx and add this code as a radio of ";
-		page += html(settings.callsign);
-		page += ". A new code is needed only if this one is known to others; "
-			"the old one then no longer lets this talkie in.</small></p>"
-			"<form method=post action=/code/new><button>Make a new code</button></form>";
-	}
+	service_code(shown);
+	page += "<h2>Activation code</h2><p class=code>";
+	page += html(shown);
+	page += "</p><p><small>To register the callsign, so that nobody else can use it, go to "
+		"<b>wbitx.net/manage</b> and enter this code with your email address. "
+		"A new code is needed only if this one is known to others; "
+		"the old one then no longer lets this talkie in.</small></p>"
+		"<form method=post action=/code/new><button>Make a new code</button></form>";
 	end_page(page);
 }
 
 static void callsign_set(void) {
 	char call[SETTINGS_CALLSIGN_ROOM];
 
-	if (!contacts_callsign(server.arg("call").c_str(), call)) {
-		again("A callsign is letters, figures and / only, up to 15.", "/callsign");
+	if (!contacts_callsign(server.arg("call").c_str(), call) || !auth_is_callsign(call)) {
+		again("A callsign is 4 to 6 letters and figures, at least one a letter.", "/callsign");
 		return;
 	}
+	// a callsign changed is a new claim, a guest's, until it is registered
 	if (strcmp(call, settings.callsign)) {
 		snprintf(settings.callsign, sizeof(settings.callsign), "%s", call);
+		settings.is_registered = 0;
 		settings_save();
 		service_restart();
 	}
@@ -415,7 +413,7 @@ static void code_new(void) {
 
 	service_new_key();
 	service_code(shown);
-	again(String("A new code: ") + shown + ". Visit my.sbitx.net/wbitx and add it in place of the old one.", "/callsign");
+	again(String("A new code: ") + shown + ". If the callsign is registered, add it at wbitx.net/manage in place of the old one.", "/callsign");
 }
 
 // the first page: the callsign, if it is not set yet, or the networks
@@ -522,8 +520,6 @@ static void update_sent(void) {
 static void show_first(void) {
 	if (is_update_mode)
 		show_update();
-	else if (settings.callsign[0] == 0)
-		show_callsign();
 	else
 		show_networks();
 }
@@ -601,25 +597,23 @@ static void wifi_join(void) {
 	is_join_due = 1;
 }
 
-// STEP 3, after JOIN on a talkie new from its box: the activation code
-// and what to do with it
+// STEP 2, after JOIN on a talkie new from its box: it talks once it has
+// joined; a callsign and registering are for later, if at all
 static void show_activation(void) {
 	char shown[AUTH_COOKIE_SHOWN_ROOM];
 	String page;
 
 	service_code(shown);
 	tab = TAB_USER;
-	begin_page(page, "Activate");
-	page += "<p><b>Step 3 of 3.</b> The talkie is joining <b>" + html(joining) +
-		"</b>; its screen says whether it joined.</p>"
-		"<p>Your activation code:</p><p class=code>";
+	begin_page(page, "Joining");
+	page += "<p><b>Step 2 of 2.</b> The talkie is joining <b>" + html(joining) +
+		"</b>; its screen says whether it joined. Once it has, press the PTT and talk: "
+		"it is on the wBitx calling channel, 27185.</p>"
+		"<p>Later, if you like, set a callsign (Settings, Callsign) and register it at "
+		"<b>wbitx.net/manage</b> with this activation code, so that nobody else can use it:</p>"
+		"<p class=code>";
 	page += html(shown);
-	page += "</p><p>Take a screenshot of this page. Then:</p><ol>"
-		"<li>Put this phone back on its usual WiFi.</li>"
-		"<li>Go to <b>my.sbitx.net/wbitx</b>, sign in or make an account, "
-		"and enter the code above.</li></ol>"
-		"<p>The talkie comes online by itself within a minute. The code is also "
-		"on the talkie, at Settings, Activate.</p>";
+	page += "</p><p>The code is also on the talkie, at Settings, Register.</p>";
 	end_page(page);
 }
 
@@ -750,7 +744,7 @@ void portal_open(int how) {
 		update_open();
 	} else {
 		network_scan_begin();
-		is_first_time = settings.callsign[0] == 0 || known_count(&settings) == 0;
+		is_first_time = known_count(&settings) == 0;
 	}
 	is_open = 1;
 }

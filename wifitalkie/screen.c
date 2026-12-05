@@ -13,7 +13,8 @@
 // The home page, the talkie at rest:
 //
 //     3.9V    VU2ESE    o 90%       the supply, as on the menu; the
-//     -------------------------      callsign; a dot, filled when online
+//     -------------------------      name the others see (VU2ESE?, or
+//                                    ANON-7F3A); a dot, filled when online
 //                                    at my.sbitx.net; the WiFi's signal
 //          21080                     the target: a slot's kHz, or a
 //                                    contact's callsign, large
@@ -46,13 +47,16 @@
 // beyond. It opens on Settings..., and UP from there is Add Callsign...:
 //
 //     Settings...    a list of its own, MENU back to the menu, below
-//     F1  21090      the three frequency slots, with their kHz
+//     Visible  On    ENTER turns it Off and On: on wbitx.net's globe, in
+//                    Presence, and Online to those with it as a contact
+//     F1  27185      the three frequency slots, with their kHz
 //     F2   7074
 //     F3  14200
 //     VU2XZ          the contacts, the one heard from or spoken to last
 //     ...            first, by voice or text, then those never in the
 //                    order they were added; the target has a * after its
-//                    name, a blocked one Blocked
+//                    name, a blocked one Blocked, one on line and
+//                    visible Online, else when last heard
 //     Add Callsign...  a callsign entered, as the callsign is, below
 //     VU3ABC  + Add  the last STRANGERS who sent text and are not
 //                    contacts, newest first; ENTER adds one
@@ -76,8 +80,11 @@
 //     Volume         the volume on its bar, UP and DOWN to step it
 //     Read text      On or Off: whether its text is to be heard as Morse
 //     Block          a contact's only, On or Off: not heard at all
-//     Edit callsign  a contact's only: entered again; to nothing deletes it
+//     Edit Callsign...  a contact's only: entered again; to nothing deletes it
 //     Delete...      a contact's only: asks, and ENTER deletes it
+//     Presence...    a slot's only: the visible names in its room, +2 for
+//                    those not, as the service pushes them; ENTER adds
+//                    one as a contact
 //
 // Read text and Block are kept in the settings, for each slot and contact
 // (contacts.c moves a contact's with it). Contacts are added and deleted
@@ -89,7 +96,7 @@
 //                    ENTER held for a new key, opens Setup; the last item
 //                    scans again. Then a page says whether it joined.
 //     Sleep          the talkie asleep, until any key wakes it (sleep.c);
-//                    also the main menu's first row, and MENU held
+//                    also MENU held
 //                    SLEEP_HOLD_MS on the home page
 //     Audio          the in-built mic or the handsfree's
 //     Typing         text on the keyboard, or keyed as Morse
@@ -100,7 +107,7 @@
 //                    it, and it is heard at each step
 //     CW volume      Morse heard, its level, 0 to 10 as the sidetone's;
 //                    at 0 words heard are kept and not played
-//     Grid           the grid square, MK97 or MK97FK, said to my.sbitx.net
+//     Set Grid...    the grid square, MK97 or MK97FK, said to wbitx.net
 //                    for the map
 //     VOX            speaking by the voice, without the PTT (vox.c):
 //                    the sensitivity, Off or 1 to 10, large; UP and
@@ -108,7 +115,9 @@
 //                    the voice's level now as a bar, the level that keys
 //                    as a mark across it, and KEYED while the voice keys
 //                    the talkie
-//     Callsign       entered a character at a time, below
+//     Set Callsign...  entered a character at a time, below; 4 to 6
+//                    letters and digits, unregistered (VU2ESE?) until
+//                    registered at wbitx.net/manage
 //     Configure...   the setup portal (portal.cpp) for the callsign, the
 //                    networks and the contacts, open while the page is
 //                    shown: what to join on a telephone and where to go.
@@ -121,8 +130,10 @@
 //         Locally    the setup portal for the firmware only: what to join
 //                    on a telephone, where to go, and the code it asks
 //                    for; then how far the file sent has got
-//     Device key     the talkie's key, to add at my.sbitx.net as one
-//                    of the owner's radios, and whether it is in yet
+//     Register       the talkie's code, to register its callsign with at
+//                    wbitx.net/manage, and whether it is: the author's
+//                    of 2026-12-05, registering being the last and
+//                    optional step after talking and setting a callsign
 //     Theme          Black, lit dots on black, or White, the display
 //                    turned over
 //     Info           the network, the address, the signal, the
@@ -161,6 +172,7 @@
 // The page is drawn again every DRAW_EVERY_MS; display.c sends only what
 // changed, a page of the display a turn.
 
+#include <ctype.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -173,7 +185,6 @@
 #include "contacts.h"
 #include "dial.h"
 #include "display.h"
-#include "enrol.h"
 #include "entry.h"
 #include "font.h"
 #include "keys.h"
@@ -270,6 +281,9 @@
 #define PAGE_GRID 33
 #define PAGE_CW_VOLUME 34
 #define PAGE_WIPE 35
+#define PAGE_PRESENCE 36
+// the names a Presence page holds, the most the service sends and +N
+#define PRESENCE_MOST 31
 // Wipe: the words "Wiped" shown this long before the talkie starts again
 #define WIPED_SHOWN_MS 1500
 // the tick after a Text page's title, all its words delivered
@@ -300,11 +314,16 @@
 #define TARGET_BLOCK 5
 #define TARGET_EDIT 6
 #define TARGET_DELETE 7
-#define TARGET_ITEMS 8
+#define TARGET_PRESENCE 8
+#define TARGET_ITEMS 9
 // the main menu's rows: Settings..., the slots, the contacts, Add Callsign...,
 // the strangers
-#define ROW_SLEEP 0
-#define ROW_SETTINGS 1
+// (Sleep was the first until 2026-12-05; the author had it taken off, the
+// talkie sleeping by itself, and MENU held on the home page still does it)
+// Visible On or Off, the second (the author's, 2026-12-05): on wbitx.net's
+// globe, in the Presence of its rooms, online to its contacts, or none
+#define ROW_SETTINGS 0
+#define ROW_VISIBLE 1
 #define ROW_SLOTS 2
 // MENU held this long on the home page puts the talkie to sleep
 #define SLEEP_HOLD_MS 3000
@@ -331,11 +350,11 @@ static const struct item settings_items[] = {
 	{"Sidetone", PAGE_SIDETONE},
 	{"CW volume", PAGE_CW_VOLUME},
 	{"VOX", PAGE_VOX},
-	{"Callsign", PAGE_CALLSIGN},
-	{"Grid", PAGE_GRID},
+	{"Set Callsign...", PAGE_CALLSIGN},
+	{"Set Grid...", PAGE_GRID},
 	{"Configure...", PAGE_SETUP},
 	{"Update...", PAGE_UPDATE},
-	{"Device key", PAGE_ACTIVATE},
+	{"Register", PAGE_ACTIVATE},
 	{"Theme", PAGE_THEME},
 	{"Info", PAGE_INFO},
 	{"Wipe...", PAGE_WIPE},
@@ -436,8 +455,6 @@ static char wifi_ssid[SETTINGS_SSID_ROOM];
 static char wifi_key[SETTINGS_PASSWORD_ROOM];
 static int wifi_rssi;
 static long joining_since_ms;
-// the Activate page put up by itself, once, for a talkie with no callsign
-static int is_activate_shown;
 // the target opened, a slot or SETTINGS_TARGET_CONTACT + a contact's
 // place, for its menu and the pages it opens; and where its menu was
 // opened from, the menu or the home page
@@ -617,8 +634,10 @@ static int is_blocked(uint32_t target) {
 static int target_items(int *items) {
 	int n = 0;
 
-	if (!is_contact(opened))
+	if (!is_contact(opened)) {
 		items[n++] = TARGET_FREQUENCY;
+		items[n++] = TARGET_PRESENCE;
+	}
 	items[n++] = TARGET_PTT;
 	items[n++] = TARGET_TEXT;
 	items[n++] = TARGET_VOLUME;
@@ -950,6 +969,78 @@ static int is_up_or_down(const struct key_press *press) {
 }
 
 // the target's menu opened, from the menu or the home page
+// PRESENCE...: who is in a slot's room, by the service's PRESENT, which it
+// pushes at each change (the author's, 2026-12-05: pushed, not asked). UP
+// and DOWN choose; ENTER on a callsign adds it to the contacts
+static char presence[PRESENCE_MOST][TEXT_PARTY_ROOM];
+static int presence_count = -1;	// -1 until the service answers
+static int presence_chosen;
+static int presence_top;
+
+static uint32_t presence_khz(void) {
+	return settings.slot_hz[opened] / HZ_A_KHZ;
+}
+
+static void presence_open(void) {
+	presence_count = -1;
+	presence_chosen = 0;
+	presence_top = 0;
+	go(PAGE_PRESENCE);
+}
+
+// the service's answer split into presence[]
+static void presence_poll(void) {
+	char names[TEXT_ROOM * 8];
+	char *word;
+	char *rest;
+
+	presence_count = -1;
+	if (service_present(presence_khz(), names, sizeof(names)) < 0)
+		return;
+	presence_count = 0;
+	for (word = strtok_r(names, " ", &rest); word != NULL && presence_count < PRESENCE_MOST;
+			word = strtok_r(NULL, " ", &rest)) {
+		// the talkie itself is left out (the author's, 2026-12-05)
+		if (!strcmp(word, service_name()))
+			continue;
+		// +2 is two in the room not visible: old firmware, an sBitx, or
+		// Visible Off
+		snprintf(presence[presence_count++], sizeof(presence[0]),
+			word[0] == '+' ? "%s hidden" : "%s", word);
+	}
+}
+
+static void take_presence(const struct key_press *press) {
+	char call[SETTINGS_CALLSIGN_ROOM];
+	int count = presence_count > 0 ? presence_count : 1;
+
+	if (press->key == KEY_MENU) {
+		go(PAGE_TARGET);
+		return;
+	}
+	if (press->key == KEY_UP)
+		presence_chosen = (presence_chosen + count - 1) % count;
+	if (press->key == KEY_DOWN)
+		presence_chosen = (presence_chosen + 1) % count;
+	if (press->key != KEY_ENTER || presence_chosen >= presence_count)
+		return;
+	// VU2ESE? is VU2ESE; ANON-7F3A and +2 are no callsigns
+	if (!contacts_callsign(presence[presence_chosen], call))
+		return;
+	if (!strcasecmp(call, settings.callsign))
+		return;
+	if (contacts_find(&settings, call) >= 0) {
+		console_say("CONTACT %s ALREADY", call);
+		return;
+	}
+	if (!contacts_add(&settings, call)) {
+		console_say("CONTACT %s NOT ADDED: FULL", call);
+		return;
+	}
+	settings_save();
+	console_say("CONTACT %s", call);
+}
+
 static void open_target(uint32_t target, int from) {
 	opened = target;
 	opened_from = from;
@@ -1055,14 +1146,16 @@ static void take_main(const struct key_press *press) {
 		*at = (*at + 1) % rows;
 	if (press->key != KEY_ENTER)
 		return;
-	if (*at == ROW_SLEEP) {
-		asleep();
-		return;
-	}
 	if (*at == ROW_SETTINGS) {
 		level = SETTINGS_MENU;
 		chosen[SETTINGS_MENU] = 0;
 		menu_top[SETTINGS_MENU] = 0;
+		return;
+	}
+	if (*at == ROW_VISIBLE) {
+		settings.is_visible = !settings.is_visible;
+		settings_save();
+		console_say("VISIBLE %s", settings.is_visible ? "ON" : "OFF");
 		return;
 	}
 	// a stranger added as a contact, its text kept already
@@ -1319,8 +1412,18 @@ static void accept(long now) {
 	}
 	if (page == PAGE_GRID && !grid_keep(now))
 		return;
-	if (page == PAGE_CALLSIGN && entry.length > 0) {
+	if (page == PAGE_CALLSIGN)
+		for (int i = 0; i < entry.length; i++)
+			entry.text[i] = (char)toupper((unsigned char)entry.text[i]);
+	if (page == PAGE_CALLSIGN && entry.length > 0 && !auth_is_callsign(entry.text)) {
+		entry_said = "4-6 LETTERS, DIGITS";
+		entry_said_ms = now;
+		return;
+	}
+	// a callsign changed is a new claim, a guest's, until it is registered
+	if (page == PAGE_CALLSIGN && entry.length > 0 && strcmp(entry.text, settings.callsign)) {
 		snprintf(settings.callsign, sizeof(settings.callsign), "%s", entry.text);
+		settings.is_registered = 0;
 		settings_save();
 		service_restart();
 		console_say("CALL %s", settings.callsign);
@@ -1464,6 +1567,9 @@ static void take_target(const struct key_press *press, long now) {
 	case TARGET_DELETE:
 		go(PAGE_CONTACT_DELETE);
 		break;
+	case TARGET_PRESENCE:
+		presence_open();
+		break;
 	}
 }
 
@@ -1570,6 +1676,11 @@ static void take(const struct key_press *press, long now) {
 	}
 	if (page == PAGE_CONTACT_DELETE) {
 		take_contact_delete(press);
+		return;
+	}
+	if (page == PAGE_PRESENCE) {
+		if (press->what == BUTTON_PRESSED)
+			take_presence(press);
 		return;
 	}
 	if (page == PAGE_TARGET) {
@@ -1717,12 +1828,12 @@ static void state_line(int y) {
 	} else if (heard_from[0] != 0 && polled_ms - heard_ms < HEARD_SHOWN_MS) {
 		snprintf(text, sizeof(text), "%s: %s", heard_from, heard_word);
 	} else if (voip_hearing(why, sizeof(why)) && settings.is_local) {
-		snprintf(text, sizeof(text), "Heard %s %d", why, local_rssi());
+		snprintf(text, sizeof(text), "RX %s %d", why, local_rssi());
 	} else if (voip_hearing(why, sizeof(why)) && voip_hearing_slot() >= 0) {
 		// which of F1, F2 and F3, the talkie listening to all three
-		snprintf(text, sizeof(text), "Heard %s F%d", why, voip_hearing_slot() + 1);
+		snprintf(text, sizeof(text), "RX %s F%d", why, voip_hearing_slot() + 1);
 	} else if (voip_hearing(why, sizeof(why))) {
-		snprintf(text, sizeof(text), "Heard %s", why);
+		snprintf(text, sizeof(text), "RX %s", why);
 	} else if (!service_is_online()) {
 		service_brief(text, sizeof(text));
 	} else if (voip_busy(why, sizeof(why))) {
@@ -1737,24 +1848,17 @@ static void state_line(int y) {
 	if (ptt_is_lit())
 		fit(text, DISPLAY_WIDE - display_text_wide("TX", 1) - VALUE_GAP);
 	display_text_at(0, y, 1, text);
+	// TX at the right while speaking; what is heard says RX itself, at the
+	// left (the author's, 2026-12-05)
 	if (ptt_is_lit() && ptt_is_down())
 		display_text_at(DISPLAY_WIDE - display_text_wide("TX", 1), y, 1, "TX");
-	else if (ptt_is_lit())
-		display_text_at(DISPLAY_WIDE - display_text_wide("RX", 1), y, 1, "RX");
 }
 
-// with the WiFi up but the key not yet added at my.sbitx.net, the home
-// page says where to add it in place of the frequency and the room
+// the name along the top is the one the others see (service_name()):
+// VU2ESE, VU2ESE? not yet registered, or ANON-7F3A with no callsign
 static void draw_home(void) {
-	char shown[AUTH_COOKIE_SHOWN_ROOM];
-
-	status_row(settings.callsign, 1);
-	if (service_is_unregistered()) {
-		service_code(shown);
-		line(0, "Visit");
-		line(1, "my.sbitx.net/wbitx");
-		line(2, shown);
-	} else if (is_contact(settings.target)) {
+	status_row(service_name(), 1);
+	if (is_contact(settings.target)) {
 		big_callsign(settings.contacts[contact_of(settings.target)], HOME_BIG_Y);
 		state_line(HOME_STATE_Y);
 	} else {
@@ -1844,12 +1948,12 @@ static void status_row(const char *middle, int is_online_shown) {
 		right_x -= ONLINE_SIZE + ONLINE_GAP;
 		online_mark(right_x);
 	}
-	side = display_text_wide(left, 1);
-	if (DISPLAY_WIDE - right_x > side)
-		side = DISPLAY_WIDE - right_x;
+	// the name in the room between the supply and the signal, centred in
+	// it, not on the screen: centred on the screen, ANON-7F3A did not fit
+	side = display_text_wide(left, 1) + ONLINE_GAP;
 	snprintf(cut, sizeof(cut), "%s", middle);
-	fit(cut, DISPLAY_WIDE - 2 * (side + ONLINE_GAP));
-	display_text_at((DISPLAY_WIDE - display_text_wide(cut, 1)) / 2, 0, 1, cut);
+	fit(cut, right_x - ONLINE_GAP - side);
+	display_text_at(side + (right_x - ONLINE_GAP - side - display_text_wide(cut, 1)) / 2, 0, 1, cut);
 	rule(RULE_Y);
 }
 
@@ -2208,32 +2312,31 @@ static void draw_setup(int is_update) {
 	}
 }
 
-// the key to add at my.sbitx.net, and whether it is in yet
+// the code to register the callsign with at wbitx.net/manage, and whether
+// it is: registering is optional, the talkie talks without it
 static void draw_activate(void) {
 	char shown[AUTH_COOKIE_SHOWN_ROOM];
 	char text[TEXT_ROOM];
 
 	service_code(shown);
-	// new from its box: where to add it, and the code to type there
-	if (settings.callsign[0] == 0) {
-		title("Activate");
-		line(0, "On a phone, go to");
-		line(1, "my.sbitx.net/wbitx");
-		line(2, "and enter the code");
-		line(3, shown);
-		help(network_is_up() ? "WAITING FOR IT..." : "JOIN A WIFI FIRST");
+	title("Register");
+	if (settings.is_registered && settings.callsign[0] != 0 && !service_is_guest()) {
+		line(0, settings.callsign);
+		line(1, service_is_online() ? "Registered" : "Registered, offline");
+		line(2, shown);
+		help("MENU: BACK");
 		return;
 	}
-	title("Device key");
-	line(0, shown);
-	if (service_is_online()) {
-		line(1, "Registered");
-	} else {
+	line(0, "At wbitx.net/manage");
+	line(1, "enter this code:");
+	line(2, shown);
+	if (service_is_claim_refused())
+		snprintf(text, sizeof(text), "%s is taken", settings.callsign);
+	else if (service_is_guest())
+		snprintf(text, sizeof(text), "Not registered yet");
+	else
 		service_brief(text, sizeof(text));
-		line(1, text);
-		line(2, "Visit");
-		line(3, "my.sbitx.net/wbitx");
-	}
+	line(3, text);
 	help("MENU: BACK");
 }
 
@@ -2268,10 +2371,11 @@ static void draw_main(void) {
 	for (i = *top; i < rows && i < *top + MENU_ROWS; i++) {
 		target = row_target(i);
 		value[0] = 0;
-		if (i == ROW_SLEEP) {
-			snprintf(name, sizeof(name), "Sleep");
-		} else if (i == ROW_SETTINGS) {
+		if (i == ROW_SETTINGS) {
 			snprintf(name, sizeof(name), "Settings...");
+		} else if (i == ROW_VISIBLE) {
+			snprintf(name, sizeof(name), "Visible");
+			snprintf(value, sizeof(value), settings.is_visible ? "On" : "Off");
 		} else if (row_stranger(i) >= 0) {
 			snprintf(name, sizeof(name), "%s", strangers[row_stranger(i)]);
 			snprintf(value, sizeof(value), "+ Add");
@@ -2285,6 +2389,8 @@ static void draw_main(void) {
 				snprintf(value, sizeof(value), "%u", (unsigned)(settings.slot_hz[target] / HZ_A_KHZ));
 			else if (is_blocked((uint32_t)target))
 				snprintf(value, sizeof(value), "Blocked");
+			else if (service_is_call_online(settings.contacts[contact_of((uint32_t)target)]))
+				snprintf(value, sizeof(value), "Online");
 			else
 				last_time(settings.contacts[contact_of((uint32_t)target)], value, sizeof(value));
 		}
@@ -2292,11 +2398,48 @@ static void draw_main(void) {
 	}
 }
 
+// Presence...: the slot's kilohertz as the title, the names below, a
+// contact's marked as one
+static void draw_presence(void) {
+	char title_text[TEXT_ROOM];
+	int i;
+
+	presence_poll();
+	snprintf(title_text, sizeof(title_text), "Present %u", (unsigned)presence_khz());
+	status_row(title_text, 0);
+	if (presence_count < 0) {
+		line(0, !service_is_online() ? "Not online"
+			: service_has_presence() ? "Waiting..." : "Server too old");
+		help("MENU: BACK");
+		return;
+	}
+	if (presence_count == 0) {
+		line(0, "Nobody else");
+		help("MENU: BACK");
+		return;
+	}
+	if (presence_chosen >= presence_count)
+		presence_chosen = presence_count - 1;
+	if (presence_chosen < presence_top)
+		presence_top = presence_chosen;
+	if (presence_chosen >= presence_top + MENU_ROWS - 1)
+		presence_top = presence_chosen - MENU_ROWS + 2;
+	for (i = presence_top; i < presence_count && i < presence_top + MENU_ROWS - 1; i++) {
+		char call[SETTINGS_CALLSIGN_ROOM];
+		int is_contact_already = contacts_callsign(presence[i], call)
+			&& contacts_find(&settings, call) >= 0;
+
+		item(i - presence_top, i == presence_chosen, presence[i], is_contact_already ? "Contact" : "");
+	}
+	help("ENTER: ADD  MENU: BACK");
+}
+
 // a target's menu, its name as the title, five rows, scrolled to keep the
 // chosen shown
 static void draw_target(void) {
 	static const char *const names[TARGET_ITEMS] = {
-		"Frequency", "PTT", "Text...", "Volume", "Read text", "Block", "Edit callsign", "Delete...",
+		"Frequency", "PTT", "Text...", "Volume", "Read text", "Block", "Edit Callsign...", "Delete...",
+		"Presence...",
 	};
 	int items[TARGET_ITEMS];
 	int count = target_items(items);
@@ -2611,6 +2754,8 @@ static void draw(long now) {
 		draw_entry(contact_editing < 0 ? "New contact" : "Contact", now);
 	if (page == PAGE_CONTACT_DELETE)
 		draw_contact_delete();
+	if (page == PAGE_PRESENCE)
+		draw_presence();
 	if (page == PAGE_TEXT)
 		draw_text(now);
 	if (page == PAGE_WIFI)
@@ -2681,17 +2826,6 @@ void screen_poll(long now) {
 		take(&press, now);
 	if (is_waking_key && !keys_any_down())
 		is_waking_key = 0;
-	// on a network with no callsign: the code and where to add it, once;
-	// told its callsign (enrol.c), home
-	if (enrol_is_waiting() && !is_activate_shown
-			&& (page == PAGE_HOME || page == PAGE_WIFI_JOINING)) {
-		is_activate_shown = 1;
-		go(PAGE_ACTIVATE);
-	}
-	if (enrol_took()) {
-		is_activate_shown = 0;
-		go(PAGE_HOME);
-	}
 	if (portal_joined(wifi_ssid, sizeof(wifi_ssid))) {
 		joining_since_ms = now;
 		touched_ms = now;

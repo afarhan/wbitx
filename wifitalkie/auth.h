@@ -19,6 +19,13 @@ extern "C" {
 #define AUTH_COOKIE_SHOWN_ROOM (AUTH_COOKIE_LENGTH + AUTH_COOKIE_LENGTH / AUTH_COOKIE_GROUP)
 #define AUTH_STRETCH_ROUNDS 50000
 #define AUTH_SALT_ROOM 64
+// a guest's device id: 8 hex digits; its name with no callsign, ANON-7F3A
+#define AUTH_DEVICE_LENGTH 8
+#define AUTH_DEVICE_ROOM (AUTH_DEVICE_LENGTH + 1)
+#define AUTH_ANON_ROOM 10
+// a wBitx's callsign: 4 to 6 letters and figures, at least one a letter
+#define AUTH_CALLSIGN_LEAST 4
+#define AUTH_CALLSIGN_MOST 6
 
 // PBKDF2 done a few rounds at a time, so that the loop goes on meanwhile
 struct auth_stretch {
@@ -38,6 +45,10 @@ void auth_proof(const char *stretched, const char *side, const char *callsign,
 	const char *challenge, const char *nonce, char hex[SHA256_HEX_ROOM]);
 void auth_stream_key(const char *stretched, const char *words, const char *nonce,
 	char hex[SHA256_HEX_ROOM]);
+void auth_guest_key(const char *cookie, char hex[SHA256_HEX_ROOM]);
+void auth_device_id(const char *guest_key, char device[AUTH_DEVICE_ROOM]);
+void auth_anon_name(const char *device, char name[AUTH_ANON_ROOM]);
+int auth_is_callsign(const char *text);
 
 #ifdef __cplusplus
 }

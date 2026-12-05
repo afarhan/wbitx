@@ -12,14 +12,15 @@
 //     WIFI <ssid> <password>    join this access point, and keep it
 //     SCAN                      the access points in hearing
 //     RADIO ON|OFF              the WiFi radio itself, on or off
-//     CALL <callsign>           the owner's callsign at my.sbitx.net
-//     GRID <locator>            the grid said to my.sbitx.net
+//     CALL <callsign>           the talkie's callsign, 4 to 6 letters and
+//                               digits; unregistered until wbitx.net/manage
+//     GRID <locator>            the grid said to wbitx.net
 //     FREQ <hz>                 the dial: its kilohertz is the room
-//     SERVER <host> [<port>]    my.sbitx.net 8081 unless set
+//     SERVER <host> [<port>]    wbitx.net 8081 unless set
 //     KEY                       the cookie, to add the talkie on the website
 //     NEW_KEY                   a new cookie; typed twice within 5 s
 //     VOIP ONLINE|OFFLINE       on line to the repeater, or not
-//     LINK INTERNET|LOCAL       by my.sbitx.net, or talkie to talkie by
+//     LINK INTERNET|LOCAL       by wbitx.net, or talkie to talkie by
 //                               ESP-NOW off the internet (local.c)
 //     PTT ON|OFF                speak, as ENTER held on the home page does
 //     TONE ON|OFF               1 kHz in place of the microphone
@@ -46,8 +47,8 @@
 //     RESTART                   start the talkie again
 //     WIPE YES                  every setting cleared, and started again:
 //                               the WiFi, the callsign, the contacts and
-//                               the key, which must be added again at
-//                               my.sbitx.net/wbitx
+//                               the key; the talkie is then a guest, and
+//                               registers again at wbitx.net/manage
 //
 // A verb that changes what the line to my.sbitx.net is made with, CALL,
 // SERVER, NEW_KEY and VOIP, has it made again. Whatever is set is kept
@@ -266,7 +267,7 @@ static void new_key(long now) {
 	}
 	new_key_asked_ms = -NEW_KEY_AGAIN_MS;
 	service_new_key();
-	console_say("NEW_KEY MAKING; ADD IT AT MY.SBITX.NET/WBITX IN PLACE OF THE OLD");
+	console_say("NEW_KEY MAKING; IF REGISTERED, ADD IT AT WBITX.NET/MANAGE IN PLACE OF THE OLD");
 }
 
 static void freq_set(const char *word) {
@@ -325,6 +326,13 @@ void verbs_do(const char *line, long now) {
 	}
 	if (!strcmp(verb, "CALL")) {
 		capitals(first);
+		if (first[0] != 0 && !auth_is_callsign(first)) {
+			console_say("CALL: 4 TO 6 LETTERS AND DIGITS, ONE A LETTER");
+			return;
+		}
+		// a callsign changed is a new claim, a guest's, until it is registered
+		if (strcmp(first, settings.callsign))
+			settings.is_registered = 0;
 		snprintf(settings.callsign, sizeof(settings.callsign), "%s", first);
 		settings_save();
 		service_restart();

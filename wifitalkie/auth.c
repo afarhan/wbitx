@@ -31,6 +31,22 @@
 // "zbitx-auth-1 radio <callsign> <challenge> <nonce>", and the service's
 // own the same with "server". The keys of a VoIP stream are the keyed hash
 // of "zbitx-voip-up-1 <nonce>" and "zbitx-voip-down-1 <nonce>", in hex.
+//
+// A GUEST
+//
+// A talkie with no account, the author's of 2026-12-05, talks at once as a
+// guest (PROTOCOL.md in zbitxre, "Guests"). Its key is the keyed hash of
+// "zbitx-guest-1" with the cookie, in hex: quick to make, there being no
+// callsign to salt a stretch with, and the service, told the cookie when
+// the owner registers, can make it too. Its device id is the first eight hex
+// digits of the SHA-256 of that key written in hex; with no callsign it is
+// called ANON and the first four of them, in capitals. The proofs of its
+// handshake are made as a radio's are, with the guest key in place of the
+// stretch and the device id in place of the callsign.
+//
+// A callsign set on a wBitx is four to six letters and figures, at least
+// one a letter: any word, not a ham's only; six is the most a call to it
+// carries (voip.py's CALL_LETTERS).
 
 #include <stdio.h>
 #include <string.h>
@@ -42,6 +58,9 @@
 #define BLOCK_NUMBER_BYTES 4
 #define BYTE_VALUES 256
 #define TEXT_ROOM 256
+#define GUEST_WORDS "zbitx-guest-1"
+#define ANON_BEGINS "ANON-"
+#define ANON_DIGITS 4
 
 int auth_is_cookie(const char *text) {
 	int i;
@@ -139,4 +158,43 @@ void auth_stream_key(const char *stretched, const char *words, const char *nonce
 
 	snprintf(text, sizeof(text), "%s %.64s", words, nonce);
 	hmac_sha256_hex(stretched, text, hex);
+}
+
+void auth_guest_key(const char *cookie, char hex[SHA256_HEX_ROOM]) {
+	hmac_sha256_hex(cookie, GUEST_WORDS, hex);
+}
+
+void auth_device_id(const char *guest_key, char device[AUTH_DEVICE_ROOM]) {
+	uint8_t hash[SHA256_BYTES];
+	int i;
+
+	sha256((const uint8_t *)guest_key, strlen(guest_key), hash);
+	for (i = 0; i < AUTH_DEVICE_LENGTH / 2; i++)
+		snprintf(device + 2 * i, 3, "%02x", hash[i]);
+}
+
+void auth_anon_name(const char *device, char name[AUTH_ANON_ROOM]) {
+	int i;
+
+	snprintf(name, AUTH_ANON_ROOM, "%s%.4s", ANON_BEGINS, device);
+	for (i = (int)strlen(ANON_BEGINS); i < (int)strlen(ANON_BEGINS) + ANON_DIGITS && name[i]; i++) {
+		if (name[i] >= 'a' && name[i] <= 'z')
+			name[i] = (char)(name[i] - 'a' + 'A');
+	}
+}
+
+int auth_is_callsign(const char *text) {
+	int length = (int)strlen(text);
+	int is_lettered = 0;
+	int i;
+
+	if (length < AUTH_CALLSIGN_LEAST || length > AUTH_CALLSIGN_MOST)
+		return 0;
+	for (i = 0; i < length; i++) {
+		if (text[i] >= 'A' && text[i] <= 'Z')
+			is_lettered = 1;
+		else if (text[i] < '0' || text[i] > '9')
+			return 0;
+	}
+	return is_lettered;
 }

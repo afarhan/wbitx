@@ -796,6 +796,39 @@ static void test_stretch(void) {
 	expect(!strcmp(ours, theirs), "the stretch in steps is sha256.c's PBKDF2");
 }
 
+// a guest's key, device id and name, as zbitxre's accounts.py makes them
+// (the vectors from Python's hmac and hashlib), and its proof
+static void test_guest(void) {
+	char key[SHA256_HEX_ROOM];
+	char device[AUTH_DEVICE_ROOM];
+	char name[AUTH_ANON_ROOM];
+	char proof[SHA256_HEX_ROOM];
+
+	auth_guest_key("abcdefghjkmn", key);
+	expect(!strcmp(key, "a4c90a12e85610a4735ac80eece1554b9ed94858464eda2a66b37af657390308"),
+		"the guest key is HMAC-SHA256 of zbitx-guest-1 with the cookie");
+	auth_device_id(key, device);
+	expect(!strcmp(device, "68e8bb8b"), "the device id is the key's SHA-256, its first 8 hex");
+	auth_anon_name(device, name);
+	expect(!strcmp(name, "ANON-68E8"), "a guest with no callsign is ANON and four of its id");
+	auth_proof(key, "guest", device, "00112233445566778899aabbccddeeff",
+		"ffeeddccbbaa99887766554433221100", proof);
+	expect(!strcmp(proof, "7009ff7b41ca125d0184f40f2729856c7b4b9ce9b5e3194582414d5943ec6901"),
+		"a guest's proof");
+	expect(auth_is_callsign("VU2ESE") && auth_is_callsign("MOMS") && auth_is_callsign("K1AB"),
+		"four to six letters and figures are a callsign");
+	expect(!auth_is_callsign("ABC") && !auth_is_callsign("VU2ESEX") && !auth_is_callsign("1234")
+		&& !auth_is_callsign("VU2/P") && !auth_is_callsign("vu2ese"),
+		"too short, too long, no letter, a stroke, small letters are not");
+	{
+		char call[SETTINGS_CALLSIGN_ROOM];
+
+		expect(contacts_callsign("VU2ESE?", call) && !strcmp(call, "VU2ESE"),
+			"an unregistered callsign heard, VU2ESE?, is kept as VU2ESE");
+		expect(!contacts_callsign("ANON-7F3A", call), "an ANON guest cannot be a contact");
+	}
+}
+
 // Local's packet: the callsign written in comes out, cut to ten, and the
 // tag is checked
 static void test_local_packet(void) {
@@ -1015,6 +1048,7 @@ int main(void) {
 	test_speech();
 	test_cookie();
 	test_stretch();
+	test_guest();
 	test_local_packet();
 	test_call_hz();
 	test_listen_fill();

@@ -43,13 +43,17 @@ int contacts_find(const struct settings *s, const char *callsign) {
 
 // typed into call, in capitals, without spaces round it: 1 if it is a
 // callsign, letters, figures and the stroke only, and fits; for the
-// talkie's own callsign at the portal too
+// talkie's own callsign at the portal too. A "?" at its end is let go: it
+// is how a wBitx not yet registered is named to the others (service.c), and
+// it is called by its callsign without it
 int contacts_callsign(const char *typed, char call[SETTINGS_CALLSIGN_ROOM]) {
 	int length = 0;
 
 	while (*typed == ' ')
 		typed++;
 	for (; *typed != 0 && *typed != ' '; typed++) {
+		if (*typed == '?' && (typed[1] == 0 || typed[1] == ' ') && length > 0)
+			continue;
 		if (!isalnum((unsigned char)*typed) && *typed != '/')
 			return 0;
 		if (length == SETTINGS_CALLSIGN_ROOM - 1)

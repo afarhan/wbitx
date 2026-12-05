@@ -45,10 +45,10 @@
 // The radio off, RADIO OFF, is WiFi.mode(WIFI_OFF), which stops the driver
 // and destroys its netif. A socket still holding frames the driver gave
 // it frees them through that netif later, and the talkie panics: on
-// 2026-12-02 enrol's TLS handshake, mid-way, did (esp_pbuf_free, a call
+// 2026-12-02 a TLS handshake, mid-way, did (esp_pbuf_free, a call
 // through NULL), and so did the loop closing the service's line just after.
-// So every socket is closed first. While a task holds one, enrol's or the
-// GitHub update's TLS or the service's connector dialing, network_off()
+// So every socket is closed first. While a task holds one, the GitHub
+// update's TLS or the service's connector dialing, network_off()
 // only leaves the access point, which ends it, and network_poll() turns
 // the radio off once they are done; the loop's own, the line and the
 // VoIP's, service_drop() closes just before the radio goes off.
@@ -93,7 +93,6 @@
 #include "esp_wifi.h"
 
 #include "console.h"
-#include "enrol.h"
 #include "known.h"
 #include "local.h"
 #include "network.h"
@@ -313,7 +312,7 @@ static void joined(void) {
 
 // 1 while a task's socket may hold the driver's frames
 static int is_socket_out(void) {
-	return enrol_is_asking() || update_is_fetching() || service_is_dialing();
+	return update_is_fetching() || service_is_dialing();
 }
 
 static void radio_off(void) {
