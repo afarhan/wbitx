@@ -42,7 +42,7 @@
 //                  the talkie restarting, or why it failed
 //
 // It opens one of two ways, the author's of 2026-11-17, from the talkie's
-// Settings: Configure..., portal_open(PORTAL_CONFIGURE), for all but the
+// Settings: Set up from phone..., portal_open(PORTAL_CONFIGURE), for all but the
 // firmware, each page under one of three tabs, a bar at the top, the
 // author's of 2026-11-11: User, the callsign and the activation code with
 // MAKE A NEW CODE; WiFi, the networks (also /wifi); and Contacts. A talkie
@@ -681,7 +681,7 @@ static void elsewhere(void) {
 	server.send(302, "text/plain", "");
 }
 
-// a page of Configure only, or of Update only; in the other way of
+// a page of Set up from phone only, or of Update only; in the other way of
 // opening, sent to the first page
 static void configure_only(const char *uri, HTTPMethod method, void (*handler)(void)) {
 	server.on(uri, method, [handler]() {

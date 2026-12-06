@@ -47,8 +47,6 @@
 // beyond. It opens on Settings..., and UP from there is Add Callsign...:
 //
 //     Settings...    a list of its own, MENU back to the menu, below
-//     Visible  On    ENTER turns it Off and On: on wbitx.net's globe, in
-//                    Presence, and Online to those with it as a contact
 //     F1  27185      the three frequency slots, with their kHz
 //     F2   7074
 //     F3  14200
@@ -95,6 +93,8 @@
 //                    is open or remembered; one with a key not known, or
 //                    ENTER held for a new key, opens Setup; the last item
 //                    scans again. Then a page says whether it joined.
+//     Visible        On or Off, ENTER turns it: on wbitx.net's globe, in
+//                    Presence, and Online to those with it as a contact
 //     Sleep          the talkie asleep, until any key wakes it (sleep.c);
 //                    also MENU held
 //                    SLEEP_HOLD_MS on the home page
@@ -117,8 +117,11 @@
 //                    the talkie
 //     Set Callsign...  entered a character at a time, below; 4 to 6
 //                    letters and digits, unregistered (VU2ESE?) until
-//                    registered at wbitx.net/manage
-//     Configure...   the setup portal (portal.cpp) for the callsign, the
+//                    registered at wbitx.net/manage; a page then says
+//                    whether it is the owner's or taken (still ANON-7F3A),
+//                    and the home page says "VU2ESE taken" every other
+//                    turn while it is refused
+//     Set up from phone...  the setup portal (portal.cpp) for the callsign, the
 //                    networks and the contacts, open while the page is
 //                    shown: what to join on a telephone and where to go.
 //                    It opens by itself at power-up when the talkie
@@ -139,7 +142,7 @@
 //     Info           the network, the address, the signal, the
 //                    callsign and the battery, the build (built.h)
 //
-// Info, Configure, the two Update pages and Device key stay up; the others
+// Info, Set up from phone, the two Update pages and Device key stay up; the others
 // go home when idle.
 //
 // The callsign is entered on a page of its own, on the keyboard (entry.c,
@@ -282,6 +285,14 @@
 #define PAGE_CW_VOLUME 34
 #define PAGE_WIPE 35
 #define PAGE_PRESENCE 36
+#define PAGE_CLAIM 37
+// Visible in Settings: no page, ENTER turns it Off and On
+#define PAGE_VISIBLE 38
+// the Claim page: how long it waits for the service before saying it will
+// try when online
+#define CLAIM_WAIT_MS 15000
+// a refused claim said on the home page's state line, every other turn
+#define CLAIM_SAID_EVERY_MS 3000
 // the names a Presence page holds, the most the service sends and +N
 #define PRESENCE_MOST 31
 // Wipe: the words "Wiped" shown this long before the talkie starts again
@@ -320,11 +331,8 @@
 // the strangers
 // (Sleep was the first until 2026-12-05; the author had it taken off, the
 // talkie sleeping by itself, and MENU held on the home page still does it)
-// Visible On or Off, the second (the author's, 2026-12-05): on wbitx.net's
-// globe, in the Presence of its rooms, online to its contacts, or none
 #define ROW_SETTINGS 0
-#define ROW_VISIBLE 1
-#define ROW_SLOTS 2
+#define ROW_SLOTS 1
 // MENU held this long on the home page puts the talkie to sleep
 #define SLEEP_HOLD_MS 3000
 #define ROW_CONTACTS (ROW_SLOTS + SETTINGS_SLOTS)
@@ -343,6 +351,9 @@ static const struct item main_items[] = {
 
 static const struct item settings_items[] = {
 	{"WiFi", PAGE_WIFI},
+	// on wbitx.net's globe, in the Presence of its rooms, online to its
+	// contacts, or none (the author's, 2026-12-05; on the main menu first)
+	{"Visible", PAGE_VISIBLE},
 	{"Sleep", PAGE_SLEEP},
 	{"Audio", PAGE_AUDIO},
 	{"Typing", PAGE_TYPING},
@@ -352,7 +363,7 @@ static const struct item settings_items[] = {
 	{"VOX", PAGE_VOX},
 	{"Set Callsign...", PAGE_CALLSIGN},
 	{"Set Grid...", PAGE_GRID},
-	{"Configure...", PAGE_SETUP},
+	{"Set up from phone...", PAGE_SETUP},
 	{"Update...", PAGE_UPDATE},
 	{"Register", PAGE_ACTIVATE},
 	{"Theme", PAGE_THEME},
@@ -578,6 +589,12 @@ static int is_entering(int on_page) {
 }
 
 // where a page of text entry goes back to
+// the Claim page: a callsign set is a claim the service takes or refuses
+// as the talkie signs in again; the page waits for that, the line first
+// seen down so that the old line's answer is not taken for the new
+static long claim_since_ms;
+static int is_claim_line_down;
+
 static int entered_from(int on_page) {
 	if (on_page == PAGE_CONTACT && contact_editing >= 0 && !is_contact_gone)
 		return PAGE_TARGET;
@@ -1152,12 +1169,6 @@ static void take_main(const struct key_press *press) {
 		menu_top[SETTINGS_MENU] = 0;
 		return;
 	}
-	if (*at == ROW_VISIBLE) {
-		settings.is_visible = !settings.is_visible;
-		settings_save();
-		console_say("VISIBLE %s", settings.is_visible ? "ON" : "OFF");
-		return;
-	}
 	// a stranger added as a contact, its text kept already
 	if (row_stranger(*at) >= 0) {
 		char call[TEXT_PARTY_ROOM];
@@ -1226,6 +1237,12 @@ static void take_menu(const struct key_press *press) {
 		level = SETTINGS_MENU;
 		chosen[SETTINGS_MENU] = 0;
 		menu_top[SETTINGS_MENU] = 0;
+		return;
+	}
+	if (press->key == KEY_ENTER && to == PAGE_VISIBLE) {
+		settings.is_visible = !settings.is_visible;
+		settings_save();
+		console_say("VISIBLE %s", settings.is_visible ? "ON" : "OFF");
 		return;
 	}
 	if (press->key == KEY_ENTER && to == PAGE_SLEEP) {
@@ -1427,6 +1444,10 @@ static void accept(long now) {
 		settings_save();
 		service_restart();
 		console_say("CALL %s", settings.callsign);
+		claim_since_ms = now;
+		is_claim_line_down = 0;
+		go(PAGE_CLAIM);
+		return;
 	}
 	go(entered_from(page));
 }
@@ -1683,6 +1704,11 @@ static void take(const struct key_press *press, long now) {
 			take_presence(press);
 		return;
 	}
+	if (page == PAGE_CLAIM) {
+		if (press->what == BUTTON_PRESSED)
+			go(PAGE_MENU);
+		return;
+	}
 	if (page == PAGE_TARGET) {
 		take_target(press, now);
 		return;
@@ -1836,6 +1862,9 @@ static void state_line(int y) {
 		snprintf(text, sizeof(text), "RX %s", why);
 	} else if (!service_is_online()) {
 		service_brief(text, sizeof(text));
+	} else if (service_is_claim_refused() && polled_ms / CLAIM_SAID_EVERY_MS % 2 == 0) {
+		// a callsign someone else has, said every other turn
+		snprintf(text, sizeof(text), "%s taken", settings.callsign);
 	} else if (voip_busy(why, sizeof(why))) {
 		snprintf(text, sizeof(text), "Busy %s", why);
 	} else if (voip_heard_by(why, sizeof(why))) {
@@ -1895,6 +1924,8 @@ static void item_value(int of_page, char *text, int room) {
 		snprintf(text, room, settings.vox == VOX_OFF ? "Off" : "%u", (unsigned)settings.vox);
 	if (of_page == PAGE_CALLSIGN)
 		snprintf(text, room, "%s", settings.callsign);
+	if (of_page == PAGE_VISIBLE)
+		snprintf(text, room, settings.is_visible ? "On" : "Off");
 	if (of_page == PAGE_GRID)
 		snprintf(text, room, "%s", settings.grid);
 	// the network joined, or the one being tried, which may be a
@@ -2279,7 +2310,7 @@ static void draw_github(void) {
 	help(network_is_up() ? "ENTER: BEGIN   MENU: BACK" : "NO WIFI   MENU: BACK");
 }
 
-// the portal open, Configure or Update locally: what to join and where
+// the portal open, Set up from phone or Update locally: what to join and where
 // to go, and for Update the code it asks; then how a file sent goes
 static void draw_setup(int is_update) {
 	char text[TEXT_ROOM];
@@ -2289,7 +2320,7 @@ static void draw_setup(int is_update) {
 		draw_update(text, 0);
 		return;
 	}
-	title(is_update ? "Update locally" : "Configure");
+	title(is_update ? "Update locally" : "Set up from phone");
 	if (!portal_is_open()) {
 		line(1, "It did not start.");
 		help("MENU: BACK");
@@ -2373,9 +2404,6 @@ static void draw_main(void) {
 		value[0] = 0;
 		if (i == ROW_SETTINGS) {
 			snprintf(name, sizeof(name), "Settings...");
-		} else if (i == ROW_VISIBLE) {
-			snprintf(name, sizeof(name), "Visible");
-			snprintf(value, sizeof(value), settings.is_visible ? "On" : "Off");
 		} else if (row_stranger(i) >= 0) {
 			snprintf(name, sizeof(name), "%s", strangers[row_stranger(i)]);
 			snprintf(value, sizeof(value), "+ Add");
@@ -2396,6 +2424,35 @@ static void draw_main(void) {
 		}
 		item(i - *top, i == at, name, value);
 	}
+}
+
+// the answer to a callsign set (the author's, 2026-12-05: the owner is
+// told whether it is theirs, there and then); any key goes back
+static void draw_claim(long now) {
+	char text[TEXT_ROOM];
+
+	if (!service_is_online())
+		is_claim_line_down = 1;
+	status_row("Callsign", 0);
+	if (is_claim_line_down && service_is_online() && service_is_claim_refused()) {
+		snprintf(text, sizeof(text), "%s is taken", settings.callsign);
+		line(0, text);
+		line(1, "You are still");
+		line(2, service_name());
+	} else if (is_claim_line_down && service_is_online()) {
+		snprintf(text, sizeof(text), "%s is yours", settings.callsign);
+		line(0, text);
+		line(1, "Register it at");
+		line(2, "wbitx.net/manage");
+	} else if (now - claim_since_ms < CLAIM_WAIT_MS) {
+		line(0, "Asking wbitx.net");
+		snprintf(text, sizeof(text), "for %s...", settings.callsign);
+		line(1, text);
+	} else {
+		line(0, "Not online now;");
+		line(1, "asked when it is");
+	}
+	help("ENTER: OK");
 }
 
 // Presence...: the slot's kilohertz as the title, the names below, a
@@ -2756,6 +2813,8 @@ static void draw(long now) {
 		draw_contact_delete();
 	if (page == PAGE_PRESENCE)
 		draw_presence();
+	if (page == PAGE_CLAIM)
+		draw_claim(now);
 	if (page == PAGE_TEXT)
 		draw_text(now);
 	if (page == PAGE_WIFI)
