@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Ashhar Farhan
 //
-// dial.c — the frequency stepped by the keys, a kilohertz at a press.
+// dial.c — the channel stepped by the keys, a kilohertz at a press.
 //
 // A room is a kilohertz, so UP and DOWN step DIAL_STEP_HZ. Held, the key
 // repeats faster and faster (button.c), and the step grows too: ten
 // kilohertz once it has been held DIAL_TENS_AFTER_MS, a hundred after
 // DIAL_HUNDREDS_AFTER_MS, so that 7 MHz to 21 MHz is some seconds, not
-// minutes. A step lands on a whole number of itself, so a frequency off the
+// minutes. A step lands on a whole number of itself, so a channel off the
 // grid comes onto it at the first press, and held steps stop on round
 // numbers. The dial stops at DIAL_LEAST_HZ and DIAL_MOST_HZ; it does not
 // wrap. It knows nothing of the ESP32, so tests/test_units.c tries it.

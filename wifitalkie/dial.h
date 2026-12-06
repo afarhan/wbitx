@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Ashhar Farhan
 //
-// dial.h — the frequency stepped by the keys. See dial.c.
+// dial.h — the channel stepped by the keys. See dial.c.
 
 #pragma once
 

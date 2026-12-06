@@ -8,7 +8,7 @@ radios, GSM 6.10 and the talkie as a repeater come later.
 MENU on the home page opens:
 
     Settings...         WiFi, Link, Sleep move in here, beside the rest
-    F1  7074            three frequency slots
+    F1  7074            three channel slots
     F2  14200
     F3  21090
     VU2XZ     14:32     the callsigns, each with its last PTT or text, UTC
@@ -18,9 +18,9 @@ MENU on the home page opens:
 ENTER on a slot or a callsign opens its menu:
 
     callsign:   Text, PTT, Read text On/Off, Block On/Off, Delete
-    frequency:  Text, PTT, Read text On/Off
+    channel:    Text, PTT, Read text On/Off
 
-- A frequency slot opened takes UP/DOWN as the dial does now,
+- A channel slot opened takes UP/DOWN as the dial does now,
   accelerating.
 - PTT goes back to the home page with that target.
 - Delete asks once, as Delete? does now.
@@ -29,7 +29,7 @@ ENTER on a slot or a callsign opens its menu:
 
 ## The home page
 
-It shows the target, a callsign or a frequency. PTT talks to it, and
+It shows the target, a callsign or a channel. PTT talks to it, and
 UP/DOWN key Morse to it. ENTER opens the target's menu, which carries
 Volume as well.
 

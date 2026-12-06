@@ -8,7 +8,7 @@
 // chosen, entered, edited and deleted there. Each has two flags, a bit
 // in contacts_quiet and contacts_blocked at its place, which move with
 // it; and the target, settings.target, follows a contact moved up, or
-// goes to F1 if its contact is deleted. A callsign
+// goes to the first slot if its contact is deleted. A callsign
 // is kept in capitals, letters, figures and the stroke only, as typed on a
 // telephone it may come in small letters or with spaces round it; one
 // already there is not added twice. It knows nothing of the ESP32, so

@@ -133,8 +133,8 @@ void settings_load(void) {
 }
 
 // the slots and the target made sense of: a slot never set takes its
-// default, the first the frequency set before there were slots; a target
-// that is not a slot or a contact is F1; and settings.hz, the room, is the
+// default, the first the channel set before there were slots; a target
+// that is not a slot or a contact is the first slot; and settings.hz, the room, is the
 // target's slot's
 void settings_targets(void) {
 	static const uint32_t slot_default[SETTINGS_SLOTS] = SETTINGS_DEFAULT_SLOT_HZ;

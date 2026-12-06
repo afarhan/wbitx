@@ -12,7 +12,7 @@
 //
 // The packet is voip_packet.c's, 196 bytes, inside ESP-NOW's 250: an id of
 // its own, LOCAL_ID in voip.c, the sender's callsign written in, the
-// frequency, which is the room as it is online, the number, the speech.
+// channel, which is the room as it is online, the number, the speech.
 // Its tag is made with a key every talkie knows, so it says only that the
 // packet came whole, not who sent it. Broadcast frames cannot be
 // encrypted by ESP-NOW: anyone near with an ESP32 can hear, as on an open

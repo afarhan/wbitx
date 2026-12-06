@@ -37,7 +37,7 @@ extern "C" {
 #define VOIP_PACKET_MOST VOIP_PRIVATE_PACKET_BYTES
 #define VOIP_AHEAD_MOST 3000
 #define VOIP_HZ_A_CHANNEL 1000
-// a frequency from here up is a callsign (voip_packet.c): 2^32 - 37^6
+// a channel from here up is a callsign (voip_packet.c): 2^32 - 37^6
 #define VOIP_CALL_BASE 1729240887u
 #define VOIP_CALL_LETTERS 6
 #define VOIP_CALL_RADIX 37

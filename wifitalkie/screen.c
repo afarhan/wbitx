@@ -47,9 +47,9 @@
 // beyond. It opens on Settings..., and UP from there is Add Callsign...:
 //
 //     Settings...    a list of its own, MENU back to the menu, below
-//     F1  27185      the three frequency slots, with their kHz
-//     F2   7074
-//     F3  14200
+//     #27185         the three channel slots, named by their channel;
+//     #7074          which is first does not matter
+//     #14200
 //     VU2XZ          the contacts, the one heard from or spoken to last
 //     ...            first, by voice or text, then those never in the
 //                    order they were added; the target has a * after its
@@ -62,7 +62,7 @@
 // ENTER on a slot or a contact opens its menu, its name as the title; a
 // slot opened becomes the target then and there, a contact only by PTT:
 //
-//     Frequency      a slot's only: its kHz, large; UP and DOWN step it
+//     Channel        a slot's only: its kHz, large; UP and DOWN step it
 //                    in dial.c's kilohertz steps, faster the longer they
 //                    are held, and the room with it if it is the target
 //     PTT            makes it the target, and goes home
@@ -190,6 +190,7 @@
 #include "display.h"
 #include "entry.h"
 #include "font.h"
+#include "font_big.h"
 #include "keys.h"
 #include "morse.h"
 #include "known.h"
@@ -317,7 +318,7 @@
 #define TEXT_SHOWN 4
 // what a target's menu holds: a slot all but the last three, a contact
 // all but the first
-#define TARGET_FREQUENCY 0
+#define TARGET_CHANNEL 0
 #define TARGET_PTT 1
 #define TARGET_TEXT 2
 #define TARGET_VOLUME 3
@@ -613,12 +614,14 @@ static int contact_of(uint32_t target) {
 	return (int)(target - SETTINGS_TARGET_CONTACT);
 }
 
-// a target's name: F2 for a slot, the callsign for a contact
+// a target's name: #7074 for a slot, the callsign for a contact
 static void target_name(uint32_t target, char *text, int room) {
 	if (is_contact(target))
 		snprintf(text, room, "%s", settings.contacts[contact_of(target)]);
 	else
-		snprintf(text, room, "F%u", (unsigned)target + 1);
+		// a slot is named by its channel, #27185; which of the three it is
+		// does not matter (the author's, 2026-12-06: no F1, F2, F3)
+		snprintf(text, room, "#%u", (unsigned)(settings.slot_hz[target] / HZ_A_KHZ));
 }
 
 // what text calls a target: a contact's callsign, a slot's kHz
@@ -652,7 +655,7 @@ static int target_items(int *items) {
 	int n = 0;
 
 	if (!is_contact(opened)) {
-		items[n++] = TARGET_FREQUENCY;
+		items[n++] = TARGET_CHANNEL;
 		items[n++] = TARGET_PRESENCE;
 	}
 	items[n++] = TARGET_PTT;
@@ -970,7 +973,7 @@ static void take_choices(const struct choices *these, const struct key_press *pr
 		go(PAGE_MENU);
 }
 
-// the opened slot's frequency stepped, and the room with it if the slot
+// the opened slot's channel stepped, and the room with it if the slot
 // is the target
 static void dial_turn(const struct key_press *press, long now) {
 	if (is_contact(opened))
@@ -1537,7 +1540,7 @@ static void take_entry(const struct key_press *press, long now) {
 }
 
 // a target's menu: UP and DOWN choose, round the ends; ENTER takes the
-// item: Frequency opens the dial, PTT makes it the target and goes home,
+// item: Channel opens the dial, PTT makes it the target and goes home,
 // Text opens the text, Volume its bar, Read text and Block turn over, Edit
 // enters the callsign again, Delete asks; MENU goes back
 static void take_target(const struct key_press *press, long now) {
@@ -1557,7 +1560,7 @@ static void take_target(const struct key_press *press, long now) {
 	if (press->key != KEY_ENTER)
 		return;
 	switch (items[target_chosen]) {
-	case TARGET_FREQUENCY:
+	case TARGET_CHANNEL:
 		go(PAGE_DIAL);
 		break;
 	case TARGET_PTT:
@@ -1790,13 +1793,22 @@ static void help(const char *text) {
 }
 
 // text large and in the middle of the screen
+// the Morse keyed, its dots and dashes, the main font three times over
 static void big(const char *text, int y) {
 	display_text_at((DISPLAY_WIDE - display_text_wide(text, BIG_SCALE)) / 2, y, BIG_SCALE, text);
 }
 
-// a callsign large, as the frequency is, or smaller if it is too wide
+// a channel or a callsign large, in the large font; one too wide for it
+// in the main font, as large as fits
 static void big_callsign(const char *call, int y) {
 	int scale = BIG_SCALE;
+
+	if (display_big_wide(call) <= DISPLAY_WIDE) {
+		display_big_at((DISPLAY_WIDE - display_big_wide(call)) / 2,
+			y + (BIG_SCALE * FONT_MAIN_HIGH - FONT_BIG_HIGH) / 2, call);
+		return;
+	}
+	scale--;
 
 	while (scale > 1 && display_text_wide(call, scale) > DISPLAY_WIDE)
 		scale--;
@@ -1804,11 +1816,11 @@ static void big_callsign(const char *call, int y) {
 		y + (BIG_SCALE - scale) * FONT_HIGH / 2, scale, call);
 }
 
-static void big_frequency(int y) {
+static void big_channel(int y) {
 	char text[TEXT_ROOM];
 
-	snprintf(text, sizeof(text), "%u", (unsigned)(settings.hz / HZ_A_KHZ));
-	big(text, y);
+	snprintf(text, sizeof(text), "#%u", (unsigned)(settings.hz / HZ_A_KHZ));
+	big_callsign(text, y);
 }
 
 // the level's label, its bar, filled from its least to its most, and its
@@ -1856,8 +1868,9 @@ static void state_line(int y) {
 	} else if (voip_hearing(why, sizeof(why)) && settings.is_local) {
 		snprintf(text, sizeof(text), "RX %s %d", why, local_rssi());
 	} else if (voip_hearing(why, sizeof(why)) && voip_hearing_slot() >= 0) {
-		// which of F1, F2 and F3, the talkie listening to all three
-		snprintf(text, sizeof(text), "RX %s F%d", why, voip_hearing_slot() + 1);
+		// which of the three, the talkie listening to all three
+		snprintf(text, sizeof(text), "RX %s #%u", why,
+			(unsigned)(settings.slot_hz[voip_hearing_slot()] / HZ_A_KHZ));
 	} else if (voip_hearing(why, sizeof(why))) {
 		snprintf(text, sizeof(text), "RX %s", why);
 	} else if (!service_is_online()) {
@@ -1891,7 +1904,7 @@ static void draw_home(void) {
 		big_callsign(settings.contacts[contact_of(settings.target)], HOME_BIG_Y);
 		state_line(HOME_STATE_Y);
 	} else {
-		big_frequency(HOME_BIG_Y);
+		big_channel(HOME_BIG_Y);
 		state_line(HOME_STATE_Y);
 	}
 	level_bar(&volume_level, HOME_VOLUME_Y);
@@ -2414,7 +2427,7 @@ static void draw_main(void) {
 			if ((uint32_t)target == settings.target)
 				snprintf(name + strlen(name), sizeof(name) - strlen(name), " *");
 			if (!is_contact((uint32_t)target))
-				snprintf(value, sizeof(value), "%u", (unsigned)(settings.slot_hz[target] / HZ_A_KHZ));
+				;	// the name is the channel, #27185
 			else if (is_blocked((uint32_t)target))
 				snprintf(value, sizeof(value), "Blocked");
 			else if (service_is_call_online(settings.contacts[contact_of((uint32_t)target)]))
@@ -2462,7 +2475,7 @@ static void draw_presence(void) {
 	int i;
 
 	presence_poll();
-	snprintf(title_text, sizeof(title_text), "Present %u", (unsigned)presence_khz());
+	snprintf(title_text, sizeof(title_text), "Present #%u", (unsigned)presence_khz());
 	status_row(title_text, 0);
 	if (presence_count < 0) {
 		line(0, !service_is_online() ? "Not online"
@@ -2495,7 +2508,7 @@ static void draw_presence(void) {
 // chosen shown
 static void draw_target(void) {
 	static const char *const names[TARGET_ITEMS] = {
-		"Frequency", "PTT", "Text...", "Volume", "Read text", "Block", "Edit Callsign...", "Delete...",
+		"Channel", "PTT", "Text...", "Volume", "Read text", "Block", "Edit Callsign...", "Delete...",
 		"Presence...",
 	};
 	int items[TARGET_ITEMS];
@@ -2513,7 +2526,7 @@ static void draw_target(void) {
 	status_row(text, 0);
 	for (i = target_top; i < count && i < target_top + MENU_ROWS; i++) {
 		text[0] = 0;
-		if (items[i] == TARGET_FREQUENCY)
+		if (items[i] == TARGET_CHANNEL)
 			snprintf(text, sizeof(text), "%u", (unsigned)(settings.slot_hz[opened] / HZ_A_KHZ));
 		if (items[i] == TARGET_VOLUME)
 			snprintf(text, sizeof(text), "%u", (unsigned)settings.volume);
@@ -2770,7 +2783,7 @@ static void draw(long now) {
 	if (page == PAGE_MENU)
 		draw_menu();
 	if (page == PAGE_DIAL && !is_contact(opened)) {
-		snprintf(text, sizeof(text), "F%u, kHz", (unsigned)opened + 1);
+		snprintf(text, sizeof(text), "Channel");
 		title(text);
 		snprintf(text, sizeof(text), "%u", (unsigned)(settings.slot_hz[opened] / HZ_A_KHZ));
 		big(text, PAGE_BIG_Y);

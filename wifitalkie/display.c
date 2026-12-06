@@ -32,6 +32,7 @@
 #include "console.h"
 #include "display.h"
 #include "font.h"
+#include "font_big.h"
 #include "pins.h"
 
 #define ADDRESS_FIRST 0x3c
@@ -235,6 +236,37 @@ void display_text_at(int x, int y, int scale, const char *t) {
 // how wide text in the main font is, in dots
 int display_text_wide(const char *t, int scale) {
 	return text_wide(FONT_MAIN, t, scale);
+}
+
+// text in the large font, the home page's channel or callsign, drawn from
+// a smooth font and not the main one blown up (the author's, 2026-12-06)
+void display_big_at(int x, int y, const char *t) {
+	const struct big_glyph *g;
+	int column;
+	int bit;
+
+	for (; *t != 0; t++) {
+		g = font_big_glyph(*t);
+		for (column = 0; column < g->wide; column++)
+			for (bit = 0; bit < FONT_BIG_DEEP; bit++)
+				if (g->columns[column] >> bit & 1)
+					dot(x + g->left + column, y + bit);
+		x += g->advance;
+	}
+}
+
+// how wide text in the large font is, in dots
+int display_big_wide(const char *t) {
+	const struct big_glyph *g = NULL;
+	int across = 0;
+
+	for (; *t != 0; t++) {
+		g = font_big_glyph(*t);
+		across += g->advance;
+	}
+	if (g != NULL)
+		across += g->left + g->wide - g->advance;
+	return across > 0 ? across : 0;
 }
 
 // text in the small font, for titles and help

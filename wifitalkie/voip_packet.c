@@ -11,7 +11,7 @@
 //      9   1   codec: 0 mu-law, 8000 a second, 20 ms
 //     10  10   callsign, noughts after it; empty going up, the service
 //              writes in the speaker's from the account
-//     20   4   the dial's frequency in Hz, the more significant byte first
+//     20   4   the dial's channel, as a frequency in Hz, the more significant byte first
 //     24   4   the packet's number, likewise
 //     28 160   sound
 //    188   8   tag: the first eight bytes of HMAC-SHA256 of all before it
@@ -27,11 +27,11 @@
 //
 // A CALL BY CALLSIGN
 //
-// The frequency at 20 says where speech goes, and is also where a callsign
-// goes: from VOIP_CALL_BASE up it is not a frequency but a callsign of up
+// The channel at 20 says where speech goes, and is also where a callsign
+// goes: from VOIP_CALL_BASE up it is not a channel but a callsign of up
 // to six letters and figures, read as a number in base 37 (a blank 0, the
 // figures 1 to 10, the letters 11 to 36), VOIP_CALL_BASE being 2^32 less
-// 37^6. Every frequency below 1.729 GHz is left as it was, and no two
+// 37^6. Every channel below 1.729 GHz is left as it was, and no two
 // callsigns are the same number. The repeater sends speech so addressed to
 // the radios of the account with that callsign alone, wherever they are
 // tuned, with the number as it came, so that the talkie hearing it knows it
@@ -41,12 +41,12 @@
 //
 // A listener says that it hears, in a packet of its own of 44 bytes: the
 // same head, kind 5, eight bytes of report where the sound would be, then
-// the tag. Its frequency is the speaker's callsign (voip_call_hz()), so
+// the tag. Its channel is the speaker's callsign (voip_call_hz()), so
 // the service sends it to the speaker's account alone; its number is the
 // listener's own, in turn with its other packets:
 //
 //      0   8   the stream's id
-//      8  20   the head: kind 5, codec 0, callsign, frequency, number
+//      8  20   the head: kind 5, codec 0, callsign, channel, number
 //     28   2   speech packets heard in the window, the more significant first
 //     30   2   the window, in milliseconds, likewise
 //     32   4   noughts, kept for later
@@ -72,7 +72,7 @@
 // MORE ROOMS
 //
 // A packet of kind 0 has no sound, so the talkie puts there the
-// frequencies it listens to besides its dial, VOIP_LISTEN_MOST at most,
+// channels it listens to besides its dial, VOIP_LISTEN_MOST at most,
 // four bytes each, the more significant first, in Hz, noughts after
 // (voip_listen_fill()); the repeater puts it in those channels too
 // (PROTOCOL.md, "More rooms to listen to"). All noughts is none, which is
@@ -191,7 +191,7 @@ static int base37_of(char letter) {
 	return -1;
 }
 
-// the number that calls a callsign, as the frequency of a packet; what
+// the number that calls a callsign, as the channel of a packet; what
 // follows a '-', the radio's name (VU2ESE-sbitx), is not part of it, the
 // call going to all the account's radios. 0 if it cannot be called: empty,
 // longer than six, or with other than letters and figures

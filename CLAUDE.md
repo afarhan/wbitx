@@ -34,7 +34,8 @@ device. Commit only once the change has been tried on a real talkie.
   `PLAIN` in the Makefile and tested on the host by `tests/test_units.c`. Add a
   test there for new plain logic.
 - The modules, by area:
-  - front panel: `keys`, `button`, `screen`, `display`, `font`, `entry`;
+  - front panel: `keys`, `button`, `screen`, `display`, `font`, `font_big`
+    (made by `tools/make_big_font.py`), `entry`;
   - voice out: `ptt`, `microphone`, `speech`, `telephone`, `vox`;
   - voice in: `voip`, `voip_packet`, `speaker`, `playback`;
   - network: `network`, `known`, `portal`, `service`, `auth`, `sha256`;

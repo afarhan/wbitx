@@ -29,6 +29,8 @@ void display_clear(void);
 void display_text(int x, int row, int scale, const char *text);
 void display_text_at(int x, int y, int scale, const char *text);
 int display_text_wide(const char *text, int scale);
+void display_big_at(int x, int y, const char *text);
+int display_big_wide(const char *text);
 void display_small_at(int x, int y, const char *text);
 int display_small_wide(const char *text);
 void display_letter_at(int x, int y, int scale, char c);

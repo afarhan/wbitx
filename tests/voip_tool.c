@@ -13,7 +13,7 @@
 //
 // Each prints its result in hex on one line; open prints
 // "OPENED <callsign> <hz> <number> <sound>", or why the packet was not
-// opened; call prints the frequency that calls the callsign, in decimal.
+// opened; call prints the channel that calls the callsign, in decimal.
 
 #include <stdio.h>
 #include <stdlib.h>

@@ -214,7 +214,7 @@ static void say_status(void) {
 	console_say("POWER %s", text);
 	console_say("CALL %s  GRID %s  FREQ %u", settings.callsign, settings.grid, (unsigned)settings.hz);
 	// the slots, all three listened to (voip.c)
-	console_say("SLOTS F1 %u  F2 %u  F3 %u KHZ", (unsigned)voip_channel_of(settings.slot_hz[0]),
+	console_say("SLOTS #%u #%u #%u", (unsigned)voip_channel_of(settings.slot_hz[0]),
 		(unsigned)voip_channel_of(settings.slot_hz[1]), (unsigned)voip_channel_of(settings.slot_hz[2]));
 	console_say("SERVER %s %u", settings.host, (unsigned)settings.port);
 	auth_cookie_show(settings.cookie, shown);

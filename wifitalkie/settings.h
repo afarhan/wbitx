@@ -17,12 +17,12 @@ extern "C" {
 #define SETTINGS_PASSWORD_ROOM 65
 #define SETTINGS_KNOWN 10
 #define SETTINGS_CONTACTS 20
-// the frequency slots, F1 to F3, on the menu
+// the three channel slots on the menu, each named by its channel, #27185
 #define SETTINGS_SLOTS 3
 // settings.target: a slot, 0 to SETTINGS_SLOTS - 1, or from this on a
 // contact, SETTINGS_TARGET_CONTACT + its place
 #define SETTINGS_TARGET_CONTACT 8
-// the slots' frequencies before any is set: F1 the wBitx calling channel,
+// the slots' channels before any is set: the first the wBitx calling channel,
 // 27185 kHz, CB channel 19, the author's of 2026-12-05, outside the ham
 // bands so that a bridge to radios one day clashes with nothing
 #define SETTINGS_DEFAULT_SLOT_HZ {27185000, 7074000, 14200000}
@@ -71,7 +71,7 @@ struct settings {
 	char known_ssid[SETTINGS_KNOWN][SETTINGS_SSID_ROOM];
 	char known_password[SETTINGS_KNOWN][SETTINGS_PASSWORD_ROOM];
 	char contacts[SETTINGS_CONTACTS][SETTINGS_CALLSIGN_ROOM];
-	uint32_t slot_hz[SETTINGS_SLOTS];  // the frequency slots' frequencies
+	uint32_t slot_hz[SETTINGS_SLOTS];  // the channel slots' channels, in Hz
 	uint32_t target;             // what the talkie speaks to: a slot or a contact
 	uint32_t slots_quiet;        // bit i: slot i's text not read out as Morse
 	uint32_t contacts_quiet;     // bit i: contact i's text not read out

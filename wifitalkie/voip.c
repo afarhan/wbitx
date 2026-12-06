@@ -26,7 +26,7 @@
 // Every packet is numbered, one after another, both kinds together.
 //
 // With a contact the target, speech goes to its callsign, not the dial:
-// the frequency of each packet of speech is voip_call_hz() of the
+// the channel of each packet of speech, in Hz, is voip_call_hz() of the
 // contact's callsign, and the repeater sends it to that account's radios
 // alone. The packets of kind 0 still say the dial, so the talkie stays in
 // its channel and hears it as before. A contact whose callsign cannot be
@@ -57,11 +57,11 @@
 // The longest each took, encoding a frame and decoding a packet, is in
 // voip_counts(), to watch the loop's time.
 //
-// F1, F2 AND F3
+// THE THREE CHANNEL SLOTS
 //
 // The talkie listens to its three slots at once, the author's wish of 2
 // December 2026, besides its dial and calls to itself: each packet of kind
-// 0 says the slots' frequencies (voip_listen_fill()), and the repeater puts
+// 0 says the slots' channels (voip_listen_fill()), and the repeater puts
 // it in those channels too; it is sent again within TUNED_SOON_MS of a slot
 // changing, as for the dial. Speech still goes to the dial's alone. Only
 // one room is played at a time, the first heard, until it has been quiet
@@ -72,7 +72,7 @@
 //
 // A packet is taken if it is the stream's, its tag is right by the down key,
 // it is speech, its number is ahead of the last and not too far, and its
-// frequency is in the talkie's channel or a slot's, or is a call (voip_is_call()),
+// channel is the talkie's or a slot's, or is a call (voip_is_call()),
 // which the repeater sends only to the account it calls; the speech then goes to the
 // speaker's queue. While the PTT is down nothing is taken: the talkie is
 // one way at a time, as a walkie-talkie is. The speaker's callsign, which

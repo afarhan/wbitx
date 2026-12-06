@@ -355,7 +355,7 @@ static void test_dial(void) {
 	expect(dial_step(21080000, 1, 0) == 21081000, "the dial steps up a kilohertz");
 	expect(dial_step(21080000, 0, 0) == 21079000, "the dial steps down a kilohertz");
 	expect(dial_step(7074500, 1, 0) == 7075000 && dial_step(7074500, 0, 0) == 7074000,
-		"a frequency off the kilohertz comes onto it");
+		"a channel off the kilohertz comes onto it");
 	expect(dial_step(21083000, 1, DIAL_TENS_AFTER_MS) == 21090000, "held, the dial steps ten kilohertz, on round ones");
 	expect(dial_step(21083000, 0, DIAL_HUNDREDS_AFTER_MS) == 21000000, "held longer, a hundred");
 	expect(dial_step(DIAL_LEAST_HZ, 0, 0) == DIAL_LEAST_HZ, "the dial stops at its bottom");
@@ -851,7 +851,7 @@ static void test_local_packet(void) {
 		"a local packet spoilt is refused");
 }
 
-// a callsign as a frequency: above every frequency, one number for each,
+// a callsign as a channel: above every channel, one number for each,
 // the radio's name not part of it, and none for what cannot be called
 static void test_gsm_packet(void) {
 	uint8_t id[VOIP_STREAM_ID_BYTES] = {1, 2, 3, 4, 5, 6, 7, 8};
@@ -929,7 +929,7 @@ static void test_call_hz(void) {
 	expect(voip_call_hz("VU2ES") != voip_call_hz("VU2ESE") && voip_call_hz("VU2ES") != 0,
 		"a callsign and one longer are not the same");
 	expect(voip_is_call(voip_call_hz("0")) && !voip_is_call(1300000000u) && !voip_is_call(21090000),
-		"a call is above the frequencies, the 23 cm band among them");
+		"a call is above the channels, the 23 cm band among them");
 	expect(voip_call_hz("") == 0 && voip_call_hz("VU2ESEX") == 0 && voip_call_hz("VU2/P") == 0
 		&& voip_call_hz("-sbitx") == 0, "nothing for what cannot be called");
 }
