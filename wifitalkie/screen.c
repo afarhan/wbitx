@@ -1677,6 +1677,8 @@ static int join_failed(long now);
 static void take(const struct key_press *press, long now) {
 	say_key(press);
 	touched_ms = now;
+	// drawn at once, so that each step of a key held is seen
+	drawn_ms = now - DRAW_EVERY_MS;
 	if (is_entering(page) && is_keyboard()) {
 		take_keyboard(press, now);
 		return;
@@ -1793,8 +1795,21 @@ static void help(const char *text) {
 }
 
 // text large and in the middle of the screen
-// the Morse keyed, its dots and dashes, the main font three times over
+static void big_callsign(const char *call, int y);
+
+// text large: in the large font when it has every letter of it, a number
+// or a callsign (the author's, 2026-12-06: the Channel page was still
+// blocky); otherwise, the Morse keyed or a word in small letters, the main
+// font three times over
 static void big(const char *text, int y) {
+	const char *c;
+
+	for (c = text; *c != 0 && font_big_has(*c); c++)
+		;
+	if (*c == 0 && text[0] != 0) {
+		big_callsign(text, y);
+		return;
+	}
 	display_text_at((DISPLAY_WIDE - display_text_wide(text, BIG_SCALE)) / 2, y, BIG_SCALE, text);
 }
 
@@ -2785,7 +2800,7 @@ static void draw(long now) {
 	if (page == PAGE_DIAL && !is_contact(opened)) {
 		snprintf(text, sizeof(text), "Channel");
 		title(text);
-		snprintf(text, sizeof(text), "%u", (unsigned)(settings.slot_hz[opened] / HZ_A_KHZ));
+		snprintf(text, sizeof(text), "#%u", (unsigned)(settings.slot_hz[opened] / HZ_A_KHZ));
 		big(text, PAGE_BIG_Y);
 		help("UP/DOWN   MENU: BACK");
 	}

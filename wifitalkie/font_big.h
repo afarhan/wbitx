@@ -27,6 +27,7 @@ struct big_glyph {
 
 // c's letter; a small letter is its capital, and one it lacks a space
 const struct big_glyph *font_big_glyph(char c);
+int font_big_has(char c);
 
 #ifdef __cplusplus
 }

@@ -53,6 +53,16 @@ static const struct big_glyph glyphs[] = {
 	{'Z', 17, 1, 16, {0x03c000f, 0x03f000f, 0x03f800f, 0x03fe00f, 0x03ff00f, 0x03ffc0f, 0x03cfe0f, 0x03c7f8f, 0x03c1fcf, 0x03c0fff, 0x03c03ff, 0x03c01ff, 0x03c007f, 0x03c003f, 0x03c000f, 0x0380000}},
 };
 
+// 1 if the font has c itself: its capitals, figures and marks
+int font_big_has(char c) {
+	unsigned i;
+
+	for (i = 0; i < sizeof(glyphs) / sizeof(glyphs[0]); i++)
+		if (glyphs[i].c == c)
+			return 1;
+	return 0;
+}
+
 const struct big_glyph *font_big_glyph(char c) {
 	unsigned i;
 

@@ -9,10 +9,13 @@
 //
 //     BUTTON_PLAIN       pressed, as it goes down (ENTER)
 //     BUTTON_REPEATING   pressed as it goes down, and repeated while it is
-//                        held, after BUTTON_REPEAT_AFTER_MS, every
-//                        BUTTON_REPEAT_EVERY_MS, and every
-//                        BUTTON_FAST_EVERY_MS once it has been held
-//                        BUTTON_FAST_AFTER_MS (UP and DOWN)
+//                        held, after BUTTON_REPEAT_AFTER_MS, first every
+//                        BUTTON_REPEAT_EVERY_MS and an eighth sooner at
+//                        each repeat, to every BUTTON_FAST_EVERY_MS (UP
+//                        and DOWN). One step at a time however fast, so
+//                        the key can be let go on the one wanted (the
+//                        author's, 2026-12-06: it had leapt to 50 ms, faster
+//                        than the screen, and seemed to jump several)
 //     BUTTON_HOLDING     pressed as it comes up, if it was down less than
 //                        BUTTON_HELD_MS; held, once, when it has been down
 //                        that long, and then nothing as it comes up (MENU,
@@ -33,6 +36,7 @@ void button_begin(struct button *b, int kind) {
 	b->is_down = 0;
 	b->down_ms = 0;
 	b->repeat_ms = 0;
+	b->repeat_every_ms = BUTTON_REPEAT_EVERY_MS;
 	b->is_held_given = 0;
 }
 
@@ -44,6 +48,7 @@ static int going_down(struct button *b, long now) {
 	b->is_down = 1;
 	b->down_ms = now;
 	b->repeat_ms = now + BUTTON_REPEAT_AFTER_MS;
+	b->repeat_every_ms = BUTTON_REPEAT_EVERY_MS;
 	b->is_held_given = 0;
 	if (is_holding(b))
 		return BUTTON_NOTHING;
@@ -59,10 +64,10 @@ static int coming_up(struct button *b) {
 
 static int staying_down(struct button *b, long now) {
 	if (b->kind == BUTTON_REPEATING && now >= b->repeat_ms) {
-		if (now - b->down_ms >= BUTTON_FAST_AFTER_MS)
-			b->repeat_ms += BUTTON_FAST_EVERY_MS;
-		else
-			b->repeat_ms += BUTTON_REPEAT_EVERY_MS;
+		b->repeat_ms += b->repeat_every_ms;
+		b->repeat_every_ms -= b->repeat_every_ms / 8;
+		if (b->repeat_every_ms < BUTTON_FAST_EVERY_MS)
+			b->repeat_every_ms = BUTTON_FAST_EVERY_MS;
 		return BUTTON_REPEATED;
 	}
 	if (is_holding(b) && !b->is_held_given && now - b->down_ms >= BUTTON_HELD_MS) {

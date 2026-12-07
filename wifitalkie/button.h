@@ -24,7 +24,7 @@ extern "C" {
 #define BUTTON_REPEAT_AFTER_MS 500
 #define BUTTON_REPEAT_EVERY_MS 250
 #define BUTTON_FAST_AFTER_MS 2000
-#define BUTTON_FAST_EVERY_MS 50
+#define BUTTON_FAST_EVERY_MS 80
 #define BUTTON_HELD_MS 1000
 #define BUTTON_HELD_EVERY_MS 600
 
@@ -35,6 +35,7 @@ struct button {
 	int is_down;
 	long down_ms;
 	long repeat_ms;
+	long repeat_every_ms;     // shorter at each repeat, to BUTTON_FAST_EVERY_MS
 	int is_held_given;
 };
 
