@@ -119,3 +119,14 @@ int contacts_replace(struct settings *s, int i, const char *callsign) {
 	snprintf(s->contacts[i], sizeof(s->contacts[i]), "%s", call);
 	return 1;
 }
+
+int contacts_is_heard(const struct settings *s, const char *speaker, int is_call) {
+	char call[SETTINGS_CALLSIGN_ROOM];
+	int contact = contacts_callsign(speaker, call) ? contacts_find(s, call) : -1;
+
+	if (contact >= 0 && ((s->contacts_blocked >> contact) & 1))
+		return 0;
+	if (s->target < SETTINGS_TARGET_CONTACT)
+		return 1;
+	return is_call && contact == (int)(s->target - SETTINGS_TARGET_CONTACT);
+}
