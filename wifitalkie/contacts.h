@@ -17,6 +17,7 @@ int contacts_find(const struct settings *s, const char *callsign);
 int contacts_add(struct settings *s, const char *callsign);
 int contacts_forget(struct settings *s, int i);
 int contacts_replace(struct settings *s, int i, const char *callsign);
+int contacts_is_heard(const struct settings *s, const char *speaker, int is_call);
 
 #ifdef __cplusplus
 }

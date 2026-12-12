@@ -126,6 +126,7 @@
 
 #include "auth.h"
 #include "console.h"
+#include "contacts.h"
 #include "local.h"
 #include "microphone.h"
 #include "power.h"
@@ -617,6 +618,7 @@ static void take(const uint8_t *packet, int length, int is_talking, long now) {
 	is_taken_begun = 1;
 	number_taken = heard.number;
 	if ((!voip_is_call(heard.hz) && !is_listened(heard.hz)) || is_talking
+			|| !contacts_is_heard(&settings, heard.callsign, voip_is_call(heard.hz))
 			|| (is_hearing && voip_room_of(heard.hz) != hearing_room)) {
 		count_dropped++;
 		return;

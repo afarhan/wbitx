@@ -736,6 +736,31 @@ static void test_contacts(void) {
 	printf("contacts: added in capitals, once, edited, taken out, flags moving with them\n");
 }
 
+static void test_heard(void) {
+	struct settings s;
+
+	memset(&s, 0, sizeof(s));
+	contacts_add(&s, "VU2ESE");
+	contacts_add(&s, "VU3XYZ");
+	s.target = 1;
+	expect(contacts_is_heard(&s, "ANON-7F3A", 0) && contacts_is_heard(&s, "W1AW", 0)
+		&& contacts_is_heard(&s, "VU3XYZ?", 1), "a slot the target: rooms and calls heard");
+	s.contacts_blocked = 1u << 1;
+	expect(!contacts_is_heard(&s, "VU3XYZ", 0) && !contacts_is_heard(&s, "VU3XYZ?", 1)
+		&& contacts_is_heard(&s, "VU2ESE", 0), "a blocked contact not heard, in a room or calling");
+	s.contacts_blocked = 0;
+	s.target = SETTINGS_TARGET_CONTACT;
+	expect(contacts_is_heard(&s, "VU2ESE", 1) && contacts_is_heard(&s, "VU2ESE?", 1)
+		&& contacts_is_heard(&s, "vu2ese", 1), "the target's call heard, registered or a guest");
+	expect(!contacts_is_heard(&s, "VU2ESE", 0), "the target heard in a room is not");
+	expect(!contacts_is_heard(&s, "ANON-7F3A", 0) && !contacts_is_heard(&s, "ANON-7F3A", 1)
+		&& !contacts_is_heard(&s, "VU3XYZ", 1) && !contacts_is_heard(&s, "W1AW", 1)
+		&& !contacts_is_heard(&s, "", 1), "with a contact the target, nobody else, calling or not");
+	s.contacts_blocked = 1u << 0;
+	expect(!contacts_is_heard(&s, "VU2ESE", 1), "the target blocked is not heard either");
+	printf("heard: a contact the target, only its call; a blocked contact, never\n");
+}
+
 static void test_speech(void) {
 	struct speech s;
 	double noise_size = NOISE_SIZE / 2.0;
@@ -1045,6 +1070,7 @@ int main(void) {
 	test_text();
 	test_known();
 	test_contacts();
+	test_heard();
 	test_speech();
 	test_cookie();
 	test_stretch();
